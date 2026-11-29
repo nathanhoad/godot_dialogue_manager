@@ -1,6 +1,6 @@
+using System;
 using Godot;
 using Godot.Collections;
-using System;
 
 namespace DialogueManagerRuntime
 {
@@ -51,15 +51,24 @@ namespace DialogueManagerRuntime
         [Export] public string DialogueCue = "";
 
         /// <summary>
-        /// The dialogue balloon that was last used by calling <c>Action()</c> (if there was one).
+        /// The dialogue balloon to instantiate when actioning. Uses the default one if none specified.
         /// </summary>
-        public Node DialogueBalloon;
+        [Export] public PackedScene DialogueBalloon;
 
         /// <summary>
-        /// The method used to start dialogue when <c>Action()</c> is called. Override if you need different logic.
+        /// Auto start the dialogue when the scene starts.
         /// </summary>
-        public static Func<Resource, string, Array<Variant>, Node> StartDialogue = (withDialogueResource, fromCue, extraGameStates) =>
-            DialogueManager.ShowDialogueBalloon(withDialogueResource, fromCue, extraGameStates);
+        [Export] public bool ActionWhenSceneStarts = false;
+
+        /// <summary>
+        /// Auto start when a body enters.
+        /// </summary>
+        [Export] public bool ActionWhenBodyEnters = false;
+
+        /// <summary>
+        /// The dialogue balloon that was last used by calling <c>Action()</c> (if there was one).
+        /// </summary>
+        public Node LastUsedDialogueBalloon;
 
 
         public override void _Ready()
@@ -70,6 +79,16 @@ namespace DialogueManagerRuntime
                 // Touch the instance to make sure the DialogueManager bridge signals are connected
                 _ = DialogueManager.Instance;
                 DialogueManager.DialogueEnded += OnDialogueEnded;
+
+                if (ActionWhenSceneStarts)
+                {
+                    Action();
+                }
+
+                if (ActionWhenBodyEnters)
+                {
+                    BodyEntered += (body) => Action();
+                }
             }
         }
 
@@ -83,6 +102,23 @@ namespace DialogueManagerRuntime
         }
 
 
+        /// <summary>
+        /// Called by <c>Action()</c> to (generally) start dialogue. Override this if you need to do something different.
+        /// </summary>
+        public void _Action()
+        {
+            if (IsInstanceValid(DialogueResource) && !String.IsNullOrEmpty(DialogueCue))
+            {
+                Array<Variant> extraGameStates = [new Dictionary { { "actionable", this } }, Owner];
+                if (IsInstanceValid(DialogueBalloon))
+                {
+                    LastUsedDialogueBalloon = DialogueManager.ShowDialogueBalloonScene(DialogueBalloon, DialogueResource, DialogueCue, extraGameStates);
+                }
+                LastUsedDialogueBalloon = DialogueManager.ShowDialogueBalloon(DialogueResource, DialogueCue, extraGameStates);
+            }
+        }
+
+
         #region Public
 
 
@@ -91,10 +127,7 @@ namespace DialogueManagerRuntime
         /// </summary>
         public void Action()
         {
-            if (IsInstanceValid(DialogueResource) && !string.IsNullOrEmpty(DialogueCue))
-            {
-                DialogueBalloon = StartDialogue(DialogueResource, DialogueCue, [new Dictionary { { "actionable", this } }, Owner]);
-            }
+            _Action();
             EmitSignal(SignalName.Actioned);
         }
 
