@@ -29,19 +29,29 @@ signal dialogue_ended()
 
 ## The target cue to start dialogue from.
 @export var dialogue_cue: String = ""
+## The dialogue balloon to instantiate. Uses the default one if none specified.
+@export var dialogue_balloon: PackedScene
+## Auto start this dialogue when the scene starts.
+@export var auto_start: bool = false
 
 ## The dialogue balloon that was last used by calling [code]action()[/code] (if there was one).
-var dialogue_balloon: Node
+var previous_dialogue_balloon: Node
 
 ## The method used to start dialogue action [code]action()[/code] is called. Override if you need different logic.
-static var start_dialogue: Callable = func(with_dialogue_resource: DialogueResource, from_cue: String, extra_game_states: Array) -> Node:
-	return Engine.get_singleton("DialogueManager").show_dialogue_balloon(with_dialogue_resource, from_cue, extra_game_states)
+static var start_dialogue: Callable = func(with_balloon: PackedScene, with_dialogue_resource: DialogueResource, from_cue: String, extra_game_states: Array) -> Node:
+	var dm: Node = Engine.get_singleton("DialogueManager")
+	if is_instance_valid(with_balloon):
+		return dm.show_dialogue_balloon_scene(with_balloon, with_dialogue_resource, from_cue, extra_game_states)
+	return dm.show_dialogue_balloon(with_dialogue_resource, from_cue, extra_game_states)
 
 
 func _ready() -> void:
 	if not Engine.is_editor_hint():
 		add_to_group("dialogue_actionables")
 		Engine.get_singleton("DialogueManager").dialogue_ended.connect(_on_dialogue_ended)
+
+		if auto_start:
+			action()
 
 
 #region Public
@@ -51,7 +61,7 @@ func _ready() -> void:
 ## it will start dialogue.
 func action() -> void:
 	if is_instance_valid(dialogue_resource) and not dialogue_cue.is_empty():
-		dialogue_balloon = start_dialogue.call(dialogue_resource, dialogue_cue, [{ actionable = self }, owner])
+		previous_dialogue_balloon = start_dialogue.call(dialogue_balloon, dialogue_resource, dialogue_cue, [{ actionable = self }, owner])
 	actioned.emit()
 
 

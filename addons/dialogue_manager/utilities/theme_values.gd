@@ -87,9 +87,19 @@ static func get_values_from_editor() -> DMThemeValues:
 ## Return a copy of a texture with a tint applied.
 static func get_icon_with_color(icon: Texture2D, color: Color) -> ImageTexture:
 	var image: Image = icon.get_image().duplicate()
+
 	for x: int in image.get_width():
 		for y: int in image.get_height():
 			var pixel: Color = image.get_pixel(x, y)
 			pixel *= color
 			image.set_pixel(x, y, pixel)
+
+	var editor_scale: float = EditorInterface.get_editor_scale()
+	if not is_equal_approx(editor_scale, 1.0):
+		image.resize(
+			roundi(image.get_width() * editor_scale),
+			roundi(image.get_height() * editor_scale),
+			Image.INTERPOLATE_LANCZOS
+		)
+
 	return ImageTexture.create_from_image(image)
