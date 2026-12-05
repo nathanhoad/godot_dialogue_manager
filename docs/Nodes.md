@@ -36,9 +36,13 @@ The target cue to start dialogue from.
 
 The dialogue balloon that was last used by calling `action()` (if there was one).
 
-#### `static start_dialogue: Callable = func(with_dialogue_resource: DialogueResource, from_cue: String, extra_game_states: Array) -> Node2D`
+#### `action_when_scene_starts: bool = false`
 
-The method used to start dialogue action `action()` is called. Override if you need different logic.
+Automatically action this node when the scene starts. Used in conjunction with setting the dialogue resource and cue.
+
+#### `action_when_body_enters: bool = false`
+
+Automatically action this node when a body enters. Used in conjunction with setting the dialogue resource and cue.
 
 ### Methods
 
