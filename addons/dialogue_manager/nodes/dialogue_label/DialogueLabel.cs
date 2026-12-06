@@ -1,6 +1,6 @@
-using Godot;
 using System.Globalization;
 using System.Threading.Tasks;
+using Godot;
 
 namespace DialogueManagerRuntime
 {
@@ -16,25 +16,20 @@ namespace DialogueManagerRuntime
         [Signal] public delegate void SpokeEventHandler(string letter, int letterIndex, float speed);
 
         /// <summary>
-        /// Emitted when the player skips the typing of dialogue.
-        /// </summary>
-        [Signal] public delegate void SkippedTypingEventHandler();
-
-        /// <summary>
         /// Emitted when typing starts.
         /// </summary>
         [Signal] public delegate void StartedTypingEventHandler();
+
+        /// <summary>
+        /// Emitted when the player skips the typing of dialogue.
+        /// </summary>
+        [Signal] public delegate void SkippedTypingEventHandler();
 
         /// <summary>
         /// Emitted when typing finishes.
         /// </summary>
         [Signal] public delegate void FinishedTypingEventHandler();
 
-
-        /// <summary>
-        /// The action to press to skip typing.
-        /// </summary>
-        [Export] public StringName SkipAction = "ui_cancel";
 
         /// <summary>
         /// The speed with which the text types out.
@@ -107,6 +102,14 @@ namespace DialogueManagerRuntime
         private float waitingSeconds = 0;
         private bool isAwaitingMutation = false;
         private bool isSkippingMutations = false;
+
+
+        public DialogueLabel()
+        {
+            BbcodeEnabled = true;
+            FitContent = true;
+            MouseFilter = MouseFilterEnum.Pass;
+        }
 
 
         public override void _Process(double delta)

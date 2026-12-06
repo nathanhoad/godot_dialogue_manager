@@ -28,7 +28,7 @@ Or manually traverse dialogue:
 var line = await DialogueManager.GetNextDialogueLine(dialogue, "start");
 ```
 
-The returned line is a `DialogueLine` and will have mostly the same properties to the [the GDScript version](API.md).
+The returned line is a `DialogueLine` and will have mostly the same properties to the [the GDScript version](./api-dialogueline.md).
 
 ## State
 
@@ -116,7 +116,7 @@ DialogueManager.DialogueEnded += (Resource dialogueResource) =>
   // ...
 };
 
-DialogueManager.PasssedCue += (string cue) =>
+DialogueManager.PassedCue += (string cue) =>
 {
   // ...
 };
@@ -130,15 +130,6 @@ DialogueManager.Mutated += (Godot.Collections.Dictionary mutation) =>
 {
   // ...
 };
-```
-
-If you are using the built-in responses menu node, you'll have to use the `Connect` approach:
-
-```csharp
-responsesMenu.Connect("response_selected", Callable.From((DialogueResponse response) =>
-{
-  // ...
-}));
 ```
 
 ## Nodes

@@ -1,12 +1,4 @@
-# Basic Dialogue
-
-Navigate to the "Dialogue" tab in the editor.
-
-![Dialogue tab](media/dialogue-tab.jpg)
-
-Open some dialogue by clicking the "new dialogue file" button or "open dialogue" button.
-
-![New and Open buttons](media/new-open-buttons.jpg)
+# Writing Dialogue
 
 The most basic dialogue is just a string:
 
@@ -209,15 +201,3 @@ Nathan: The next line will be from the snippets file:
 Nathan: That was some banter!
 => END
 ```
-
-## State
-
-See [State](./State.md).
-
-## Conditions & Mutations
-
-See [Conditions & Mutations](./Conditions_Mutations.md).
-
-## Translations
-
-See [Translations](./Translations.md).

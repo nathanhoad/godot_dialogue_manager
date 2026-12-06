@@ -1,17 +1,18 @@
 extends Node
 
 
-## Emitted when a dialogue balloon is created and dialogue starts
+## Emitted when a dialogue balloon is created and dialogue starts.
+## This is not emitted when lines are requested directly (eg. with [method get_next_dialogue_line].
 signal dialogue_started(resource: DialogueResource)
 
-## Emitted when a cue is encountered while traversing dialogue, usually when jumping from a
+## Emitted when a cue is passed while traversing dialogue, usually when jumping from a
 ## goto line
 signal passed_cue(cue: String)
 
-## Emitted when a line of dialogue is encountered.
+## Emitted when a line of dialogue is encountered. Mutation lines don't emit this.
 signal got_dialogue(line: DialogueLine)
 
-## Emitted when a mutation is encountered.
+## Emitted when a mutation is encountered, before it is run. Mutations that are for value assignment don't emit.
 signal mutated(mutation: Dictionary)
 
 ## Emitted when waiting for input.

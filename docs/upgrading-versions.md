@@ -2,7 +2,8 @@
 
 Before updating between versions of Dialogue Manager you should always make sure you've commited any other changes in your game to source control. Major upgrades aren't always necessary and with a clean source control state you can experiment with the upgrade and roll back if the upgrade is too much effort (especially if you're well into development of the game).
 
-When doing a major version upgrade there are probably things that you'll need to change manually before everything works again. It's usually also recommended that you delete your `.godot` cache folder and then restart the Godot editor a couple of times to get it to recreate the cache properly.
+> [!IMPORTANT]
+> When doing a major version upgrade there are probably things that you'll need to change manually before everything works again. It's usually also recommended that you delete your `.godot` cache folder and then restart the Godot editor a couple of times to get it to recreate the cache properly.
 
 ## v3 to v4
 

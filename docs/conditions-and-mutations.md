@@ -1,6 +1,6 @@
 # Conditions & Mutations
 
-In order to use conditions and mutations you'll need to have an understanding of how Dialogue Manager uses [State](./State.md).
+In order to use conditions and mutations you'll need to have an understanding of how Dialogue Manager uses [State](./variables-and-state.md).
 
 ## Conditions
 
@@ -109,9 +109,9 @@ Nathan: I can also emit signals[$> SomeGlobal.some_signal.emit()] inline.
 
 Inline mutations that use `await` in their implementation will pause typing of dialogue until they resolve. To ignore awaiting, add a ">" after the "$>" directive - e.g. "[\$>> something()]".
 
-### Extra Game States
+## Extra Game States
 
-You can pass an array of nodes/objects/dictionaries as the `extra_game_states` parameter when [requesting a line of dialogue](API.md#func-get_next_dialogue_lineresource-dialogueresource-key-string---extra_game_states-array---mutation_behaviour-mutationbehaviour--mutationbehaviourwait---dialogueline) which will also be checked for possible mutation methods. Classes should be instantiated, even if their contents are static. Objects are iterated through in the order provided looking for a matching property. Here is an example:
+You can pass an array of nodes/objects/dictionaries as the `extra_game_states` parameter when [requesting a line of dialogue](./api-dialoguemanager.md#get_next_dialogue_line) which will also be checked for possible mutation methods. Classes should be instantiated, even if their contents are static. Objects are iterated through in the order provided looking for a matching property. Here is an example:
 ```
 func pirate():
     print("yarrr")
@@ -139,7 +139,7 @@ $> debug(game.pirate_name)
 
 Extra game states provide references to objects, nodes, or dictionaries that exist outside the dialogue system. Changes made to their properties will persist after the conversation ends. The main difference from locals is that extra game states are accessed directly by name (e.g., `level`), while variables created with `$> locals.variable_name = value` must always be prefixed with `locals.` (e.g., `locals.counter`).
 
-### Signals
+## Signals
 
 Signals can be emitted similarly to how they are emitted in GDScript - by calling `emit` on them.
 
@@ -149,7 +149,7 @@ For example, if `SomeGlobal` has a signal called `some_signal` that has a single
 $> SomeGlobal.some_signal.emit("some argument")
 ```
 
-### Null coalescing
+## Null coalescing
 
 In some cases you might want to refer to properties of an object that may or may not be defined. This is where you can make use of null coalescing:
 
@@ -160,11 +160,11 @@ if some_node_reference?.name == "SomeNode"
 
 If `some_node_reference` is null then the whole left side of the comparison will be null and, therefore, not be equal to "SomeNode" and fail. If the null coalescing isn't used here and `some_node_reference` is null then the game will crash.
 
-### State shortcuts
+## State shortcuts
 
 If you want to shorten your references to state from something like `SomeGlobal.some_property` to just `some_property`, there are two ways you can do this.
 
-1. If you use the same state in all of your dialogue, you can set up global state shortcuts in [Settings](./Settings.md).
+1. If you use the same state in all of your dialogue, you can set up global state shortcuts in [Settings](./settings.md).
 2. Or, if you want different shortcuts per dialogue file, you can add a `using SomeGlobal` clause (for whatever autoload you're using) at the top of your dialogue file.
 
 ## Special variables/mutations

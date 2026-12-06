@@ -27,17 +27,50 @@ namespace DialogueManagerRuntime
 
     public partial class DialogueManager : RefCounted
     {
+        /// <summary>
+        /// Handles the <see cref="DialogueStarted"/> event.
+        /// </summary>
+        /// <param name="dialogueResource">The dialogue resource that the balloon was started with.</param>
         public delegate void DialogueStartedEventHandler(Resource dialogueResource);
+
+        /// <summary>
+        /// Handles the <see cref="PassedCue"/> event.
+        /// </summary>
+        /// <param name="cue">The name of the cue that was passed.</param>
         public delegate void PassedCueEventHandler(string cue);
+
+        /// <summary>
+        /// Handles the <see cref="GotDialogue"/> event.
+        /// </summary>
+        /// <param name="dialogueLine">The line of dialogue that was found.</param>
         public delegate void GotDialogueEventHandler(DialogueLine dialogueLine);
+
+        /// <summary>
+        /// Handles the <see cref="WaitingForInput"/> event.
+        /// </summary>
         public delegate void WaitingForInputEventHandler();
+
+        /// <summary>
+        /// Handles the <see cref="WaitedForInput"/> event.
+        /// </summary>
         public delegate void WaitedForInputEventHandler();
+
+        /// <summary>
+        /// Handles the <see cref="SkippedWaitingForInput"/> event.
+        /// </summary>
+        public delegate void SkippedWaitingForInputEventHandler();
+
+        /// <summary>
+        /// Handles the <see cref="Mutated"/> event.
+        /// </summary>
+        /// <param name="mutation">The mutation that is about to run. Its <c>is_inline</c> value says whether
+        /// it was written inline within a line of dialogue.</param>
         public delegate void MutatedEventHandler(Dictionary mutation);
 
         /// <summary>
-        /// Emitted when some dialogue has reached the end.
+        /// Handles the <see cref="DialogueEnded"/> event.
         /// </summary>
-        /// <param name="dialogueResource">The calling dialogue resource.</param>
+        /// <param name="dialogueResource">The dialogue resource that the ended dialogue was requested from.</param>
         public delegate void DialogueEndedEventHandler(Resource dialogueResource);
 
         /// <summary>
@@ -75,6 +108,11 @@ namespace DialogueManagerRuntime
         /// </summary>
         public static event DialogueEndedEventHandler? DialogueEnded;
 
+        /// <summary>
+        /// Used internally. Emitted when a C# method called from dialogue has finished.
+        /// </summary>
+        /// <param name="id">The ID of the call that this is the result for.</param>
+        /// <param name="value">The value that the method returned, if any.</param>
         [Signal] public delegate void ResolvedEventHandler(double id, Variant value);
 
         private static readonly Random random = new();
@@ -1140,7 +1178,7 @@ namespace DialogueManagerRuntime
         /// <summary>
         /// How long to show this line before advancing to the next. Either a float of seconds (as a string), <c>"auto"</c>, or empty string.
         /// </summary>
-        public string? Time { get; private set; }
+        public string Time { get; private set; }
 
         /// <summary>
         /// A map for speed changes when typing out the dialogue text.
@@ -1254,7 +1292,12 @@ namespace DialogueManagerRuntime
     public partial class DialogueResponse(RefCounted data) : RefCounted
     {
         /// <summary>
-        /// The ID of this response
+        /// The ID of this response.
+        /// </summary>
+        public string Id { get; set; } = (string)data.Get("id");
+
+        /// <summary>
+        /// The ID of the next line.
         /// </summary>
         public string NextId { get; set; } = (string)data.Get("next_id");
 
