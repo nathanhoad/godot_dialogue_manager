@@ -13,8 +13,7 @@ namespace DialogueManagerRuntime
         /// <summary>
         /// The name used in dialogue to refer to the exposed target node.
         /// </summary>
-        [Export]
-        public string Alias
+        [Export] public string Alias
         {
             get => alias;
             set
@@ -29,8 +28,7 @@ namespace DialogueManagerRuntime
         /// <summary>
         /// The target whose values are exposed to dialogue.
         /// </summary>
-        [Export]
-        public Node Target
+        [Export] public Node Target
         {
             get => target;
             set

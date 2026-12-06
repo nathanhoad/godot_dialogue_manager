@@ -66,6 +66,12 @@ var _is_awaiting_mutation: bool = false
 var _is_skipping_mutations: bool = false
 
 
+func _init() -> void:
+	bbcode_enabled = true
+	fit_content = true
+	mouse_filter = Control.MOUSE_FILTER_PASS
+
+
 func _process(delta: float) -> void:
 	if _is_typing:
 		# Type out text

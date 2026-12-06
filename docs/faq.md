@@ -44,6 +44,6 @@ The short answer is that not all games need to have any kind of dialogue, let al
 
 Personally, I prefer writing dialogue more like a stage-play script. It's much faster and feels less cluttered. I understand that's not how everybody likes to work and there are a bunch of other dialogue plugins for Godot that are built around graph editing.
 
-## How do I get you to add my great idea for a feature?
+## How do I get my great idea for a feature added?
 
 You can open an issue on GitHub with your suggestion but keep in mind that I don't usually add features just because someone suggested them. If your idea can be used widely enough I'll consider it though.
