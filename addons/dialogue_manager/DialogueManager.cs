@@ -68,6 +68,11 @@ namespace DialogueManagerRuntime
         public delegate void MutatedEventHandler(Dictionary mutation);
 
         /// <summary>
+        /// Handles the <see cref="MutationsSkipped"/> event.
+        /// </summary>
+        public delegate void MutationsSkippedEventHandler();
+
+        /// <summary>
         /// Handles the <see cref="DialogueEnded"/> event.
         /// </summary>
         /// <param name="dialogueResource">The dialogue resource that the ended dialogue was requested from.</param>
@@ -94,14 +99,28 @@ namespace DialogueManagerRuntime
         public static event MutatedEventHandler? Mutated;
 
         /// <summary>
+        /// Emitted when <see cref="SkipMutations"/> is called, before the dialogue stops waiting for any running mutations.
+        /// This is emitted for every skip, whether or not anything was running.
+        /// </summary>
+        public static event MutationsSkippedEventHandler? MutationsSkipped;
+
+        /// <summary>
         /// Emitted when waiting for input.
         /// </summary>
         public static event WaitingForInputEventHandler? WaitingForInput;
 
         /// <summary>
-        /// Emitted when waiting for input received input.
+        /// Emitted when waiting for input received input. This is not emitted if the wait is skipped by
+        /// <see cref="SkipMutations"/> (listen for <see cref="SkippedWaitingForInput"/> instead).
         /// </summary>
         public static event WaitedForInputEventHandler? WaitedForInput;
+
+        /// <summary>
+        /// Emitted when something that was waiting for input stops waiting without receiving any input (eg. the
+        /// wait was skipped by <see cref="SkipMutations"/>). Every <see cref="WaitingForInput"/> is followed by
+        /// either this or <see cref="WaitedForInput"/>.
+        /// </summary>
+        public static event SkippedWaitingForInputEventHandler? SkippedWaitingForInput;
 
         /// <summary>
         /// Emitted when some dialogue has reached the end.
@@ -169,8 +188,10 @@ namespace DialogueManagerRuntime
             dm.Connect("passed_cue", Callable.From((string cue) => PassedCue?.Invoke(cue)));
             dm.Connect("got_dialogue", Callable.From((RefCounted line) => GotDialogue?.Invoke(new DialogueLine(line))));
             dm.Connect("mutated", Callable.From((Dictionary mutation) => Mutated?.Invoke(mutation)));
+            dm.Connect("mutations_skipped", Callable.From(() => MutationsSkipped?.Invoke()));
             dm.Connect("waiting_for_input", Callable.From(() => WaitingForInput?.Invoke()));
             dm.Connect("waited_for_input", Callable.From(() => WaitedForInput?.Invoke()));
+            dm.Connect("skipped_waiting_for_input", Callable.From(() => SkippedWaitingForInput?.Invoke()));
             dm.Connect("dialogue_ended", Callable.From((Resource dialogueResource) => DialogueEnded?.Invoke(dialogueResource)));
 
             dm.Connect("bridge_get_next_dialogue_line_completed", Callable.From((int callId, RefCounted? line) => OnBridgeGetNextDialogueLineCompleted(callId, line)));
@@ -425,6 +446,27 @@ namespace DialogueManagerRuntime
             Instance.Call("_bridge_mutate", id, mutation, extraGameStates ?? new Array<Variant>(), isInlineMutation);
 
             await tcs.Task;
+        }
+
+
+        /// <summary>
+        /// Stop waiting for any mutations that are currently running. Mutation methods that wait for
+        /// things using <see cref="StartMutationBatch"/> will run straight through to their end. This applies
+        /// to every dialogue that is running at the time, not just one of them.
+        /// </summary>
+        public static void SkipMutations()
+        {
+            Instance.Call("skip_mutations");
+        }
+
+
+        /// <summary>
+        /// Start a batch of things to wait for that will be skipped by <see cref="SkipMutations"/>. Declare
+        /// it with <c>using</c> so that it stops listening for skips when the mutation method ends.
+        /// </summary>
+        public static DMMutationBatch StartMutationBatch()
+        {
+            return new DMMutationBatch();
         }
 
 
@@ -1102,6 +1144,96 @@ namespace DialogueManagerRuntime
         public static string Translate(string s)
         {
             return (string)Instance.Call("_bridge_translate", s);
+        }
+    }
+
+
+    /// <summary>
+    /// A batch of things that a mutation method waits for that can be skipped. Use <see cref="WaitForSignal"/>
+    /// in place of <c>ToSignal</c> to make each step of the mutation skippable. Declare the batch
+    /// with <c>using</c> so that it stops listening for skips when the mutation method ends.
+    /// </summary>
+    public class DMMutationBatch : IDisposable
+    {
+        private readonly RefCounted batch = DialogueManager.Instance.Call("start_mutation_batch").As<RefCounted>();
+
+
+        /// <summary>
+        /// Emitted when the batch is skipped.
+        /// </summary>
+        public event Action? Skipped;
+
+
+        public DMMutationBatch()
+        {
+            // A weak reference so that the connection doesn't keep the batch alive
+            WeakReference<DMMutationBatch> weakThis = new(this);
+            batch.Connect("skipped", Callable.From(() =>
+            {
+                if (weakThis.TryGetTarget(out DMMutationBatch? target))
+                {
+                    target.Skipped?.Invoke();
+                }
+            }));
+        }
+
+
+        /// <summary>
+        /// Whether the batch was skipped.
+        /// </summary>
+        public bool IsSkipped => (bool)batch.Get("is_skipped");
+
+
+        /// <summary>
+        /// Wait for a signal, or return straight away if this batch has been (or gets) skipped.
+        /// </summary>
+        /// <returns><c>false</c> if the batch was skipped.</returns>
+        public Task<bool> WaitForSignal(GodotObject source, StringName signal)
+        {
+            return Wait(batch.Call("wait_for_signal", new Signal(source, signal)));
+        }
+
+
+        /// <summary>
+        /// Wait for a number of seconds, or return straight away if this batch has been (or gets) skipped.
+        /// </summary>
+        /// <returns><c>false</c> if the batch was skipped.</returns>
+        public Task<bool> WaitForSeconds(double seconds)
+        {
+            return Wait(batch.Call("wait_for_seconds", seconds));
+        }
+
+
+        /// <summary>
+        /// Skip the batch. Any current or future waits will return straight away. Does nothing if the
+        /// batch has already been disposed.
+        /// </summary>
+        public void Skip()
+        {
+            batch.Call("skip");
+        }
+
+
+        /// <summary>
+        /// Mark the batch as done so that it can no longer be skipped. This is called for you at
+        /// the end of the method when the batch is declared with <c>using</c>. A batch that is never disposed
+        /// keeps listening for skips (and can emit <see cref="Skipped"/>) until it is garbage collected.
+        /// </summary>
+        public void Dispose()
+        {
+            batch.Call("finish");
+            GC.SuppressFinalize(this);
+        }
+
+
+        // The GDScript methods either return a value straight away or something that needs to be waited for.
+        private async Task<bool> Wait(Variant result)
+        {
+            if (result.VariantType != Variant.Type.Object) return (bool)result;
+
+            GodotObject state = (GodotObject)result;
+            Variant[] completed = await state.ToSignal(state, "completed");
+            return (bool)completed[0];
         }
     }
 

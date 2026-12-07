@@ -99,6 +99,46 @@ public async Task<Variant> AskForName()
 }
 ```
 
+### Skippable mutations
+
+Calling `DialogueManager.SkipMutations()` will stop waiting for any mutations that are currently running and continue on with the dialogue (see [Skippable mutations](./conditions-and-mutations.md#skippable-mutations)).
+
+To have a say in what happens when a mutation gets skipped, start a mutation batch in the method and use it to wait for things instead of using `ToSignal`:
+
+```csharp
+public async Task WalkToAndPause(Vector2 target)
+{
+  using var batch = DialogueManager.StartMutationBatch();
+
+  navigationAgent.TargetPosition = target;
+  await batch.WaitForSignal(navigationAgent, NavigationAgent2D.SignalName.NavigationFinished);
+  await batch.WaitForSeconds(1);
+
+  if (batch.IsSkipped)
+  {
+    GlobalPosition = target;
+  }
+}
+```
+
+Both `WaitForSignal` and `WaitForSeconds` return `false` if the batch was skipped.
+
+Declaring the batch with `using` means it stops listening for skips when the method ends. Without it (or a call to `Dispose()`), the batch keeps listening until it is garbage collected, and a later `SkipMutations()` could emit `Skipped` after you have finished with it.
+
+A batch (see the [DMMutationBatch documentation](./api-dmmutationbatch.md)) also has:
+
+- `IsSkipped` - whether the batch was skipped.
+- `Skip()` - skips just this batch (without skipping any other mutations). Any current or future waits return straight away.
+- `Skipped` - an event that is emitted when the batch is skipped.
+- `Dispose()` - marks the batch as done so that it can no longer be skipped (called for you at the end of the method when the batch is declared with `using`).
+
+```csharp
+batch.Skipped += () =>
+{
+  // ...
+};
+```
+
 ## Signals
 
 There are two ways you can connect to the Dialogue Manager signals - using `Connect` + `Callable` or by attaching event handlers.
@@ -127,6 +167,11 @@ DialogueManager.GotDialogue += (DialogueLine line) =>
 };
 
 DialogueManager.Mutated += (Godot.Collections.Dictionary mutation) =>
+{
+  // ...
+};
+
+DialogueManager.MutationsSkipped += () =>
 {
   // ...
 };

@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using Godot;
+using DialogueManagerRuntime;
 
 public partial class CSharpState : Node
 {
@@ -26,6 +27,45 @@ public partial class CSharpState : Node
   public async Task LongMutation()
   {
     await ToSignal(GetTree().CreateTimer(1.0f), Timer.SignalName.Timeout);
+  }
+
+
+  [Signal] public delegate void ThingHappenedEventHandler(string what);
+
+  [Export] public string SkippableSteps = "";
+  [Export] public int SkippedEventCount = 0;
+  [Export] public int MutationsSkippedEventCount = 0;
+
+
+  public override void _Ready()
+  {
+    DialogueManager.MutationsSkipped += () => MutationsSkippedEventCount += 1;
+  }
+
+
+  public async Task ShortSkippableMutation()
+  {
+    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    using var batch = DialogueManager.StartMutationBatch();
+    batch.Skipped += () => SkippedEventCount += 1;
+    await batch.WaitForSignal(this, SignalName.ThingHappened);
+  }
+
+
+  public async Task SkippableMutation()
+  {
+    using var batch = DialogueManager.StartMutationBatch();
+    batch.Skipped += () => SkippedEventCount += 1;
+    SkippableSteps = "started";
+    if (await batch.WaitForSignal(this, SignalName.ThingHappened))
+    {
+      SkippableSteps += ",first";
+    }
+    if (await batch.WaitForSeconds(60))
+    {
+      SkippableSteps += ",second";
+    }
+    SkippableSteps += batch.IsSkipped ? ",skipped" : ",finished";
   }
 
 

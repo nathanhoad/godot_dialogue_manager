@@ -12,9 +12,15 @@ var _null: String = str(null)
 
 ## Emit [code]waited[/code] on all waiting [DMWaiter]s.
 static func clear_all() -> void:
-	for waiter: DMWaiter in all_waiters.duplicate():
-		all_waiters.erase(waiter)
-		waiter.waited.emit(null)
+	clear(all_waiters.duplicate())
+
+
+## Emit [code]waited[/code] on the given [DMWaiter]s (if they are still waiting).
+static func clear(waiters: Array[DMWaiter]) -> void:
+	for waiter: DMWaiter in waiters:
+		if all_waiters.has(waiter):
+			all_waiters.erase(waiter)
+			waiter.waited.emit(null)
 
 
 func _init(target_actions: PackedStringArray) -> void:

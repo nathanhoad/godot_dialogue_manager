@@ -18,8 +18,19 @@ signal mutated(mutation: Dictionary)
 ## Emitted when waiting for input.
 signal waiting_for_input()
 
-## Emitted when waiting for input received input.
+## Emitted when waiting for input received input. This is not emitted if the wait is skipped by
+## [method skip_mutations] (listen for [signal skipped_waiting_for_input] instead).
 signal waited_for_input()
+
+## Emitted when something that was waiting for input stops waiting without receiving any input (eg. the
+## wait was skipped by [method skip_mutations]). Every [signal waiting_for_input] is followed by either
+## this or [signal waited_for_input].
+signal skipped_waiting_for_input()
+
+## Emitted when [method skip_mutations] is called, before the dialogue stops waiting for any running mutations.
+## This is emitted for every skip, whether or not anything was running. Anything that was waiting for input
+## stops waiting and emits [signal skipped_waiting_for_input] instead of [signal waited_for_input].
+signal mutations_skipped()
 
 ## Emitted when some dialogue has reached the end.
 signal dialogue_ended(resource: DialogueResource)
@@ -185,7 +196,8 @@ func _get_next_dialogue_line(resource: DialogueResource, key: String = "", extra
 			DMConstants.MutationBehaviour.Wait:
 				await _mutate(dialogue_line.mutation, dialogue_line.extra_game_states)
 			DMConstants.MutationBehaviour.DoNotWait:
-				_mutate(dialogue_line.mutation, dialogue_line.extra_game_states)
+				# Nothing is waiting for this so there is nothing to skip
+				_run_mutation(dialogue_line.mutation, dialogue_line.extra_game_states)
 			DMConstants.MutationBehaviour.Skip:
 				pass
 		if actual_next_id in [DMConstants.ID_END_CONVERSATION, DMConstants.ID_NULL, null]:
@@ -1009,8 +1021,50 @@ func _check_case_value(match_value: Variant, data: Dictionary, extra_game_states
 	return false
 
 
-# Make a change to game state or run a method
+## Stop waiting for any mutations that are currently running. Mutation methods that wait for things
+## using [method start_mutation_batch] will skip to their end. This applies to every dialogue that
+## is running at the time.
+func skip_mutations() -> void:
+	# Only skip what is running right now (and not anything that starts as a result of skipping)
+	var waiters: Array[DMWaiter] = DMWaiter.all_waiters.duplicate()
+
+	# Batches are skipped straight away and then anything that is waiting for a mutation is released
+	# afterwards (see _mutate) so that skipped mutation methods finish before the dialogue moves on.
+	mutations_skipped.emit()
+
+	DMWaiter.clear(waiters)
+
+
+## Start a batch of things to wait for that will be skipped by [method skip_mutations]. Use
+## [method DMMutationBatch.wait_for_signal] in a mutation method to wait for things in a way that can be skipped.
+func start_mutation_batch() -> DMMutationBatch:
+	return DMMutationBatch.new()
+
+
+# Make a change to game state or run a method.
 func _mutate(mutation: Dictionary, extra_game_states: Array, is_inline_mutation: bool = false) -> void:
+	var pending: DMPendingMutation = DMPendingMutation.new()
+
+	# Not awaited because skipping the mutation needs to be able to stop waiting for it
+	_mutate_pending_mutation(pending, mutation, extra_game_states, is_inline_mutation)
+
+	# Most mutations finish straight away so there is nothing to skip
+	if pending.is_finished: return
+
+	# Deferred so that any batches get skipped before the dialogue stops waiting
+	mutations_skipped.connect(pending.finish, CONNECT_DEFERRED)
+	await pending.finished
+	mutations_skipped.disconnect(pending.finish)
+
+
+# A helper method for [method _mutate]. Runs a mutation and then mark it as finished.
+func _mutate_pending_mutation(pending: DMPendingMutation, mutation: Dictionary, extra_game_states: Array, is_inline_mutation: bool) -> void:
+	await _run_mutation(mutation, extra_game_states, is_inline_mutation)
+	pending.finish()
+
+
+# Make a change to game state or run a method
+func _run_mutation(mutation: Dictionary, extra_game_states: Array, is_inline_mutation: bool = false) -> void:
 	var expression: Array[Dictionary] = mutation.expression
 
 	# Handle built in mutations
@@ -1054,6 +1108,8 @@ func _wait_for(actions: PackedStringArray) -> void:
 	var action: Variant = await waiter.waited
 	if action != null:
 		waited_for_input.emit()
+	else:
+		skipped_waiting_for_input.emit()
 
 	waiter.queue_free()
 

@@ -184,7 +184,8 @@ func _mutate_inline_mutations(index: int) -> void:
 			return
 		if inline_mutation[0] == index and not _already_mutated_indices.has(index):
 			if _is_skipping_mutations:
-				Engine.get_singleton("DialogueManager")._mutate(inline_mutation[1], dialogue_line.extra_game_states, true)
+				# Not awaited, so there is nothing for skip_mutations() to stop waiting for
+				Engine.get_singleton("DialogueManager")._run_mutation(inline_mutation[1], dialogue_line.extra_game_states, true)
 			else:
 				_is_awaiting_mutation = true
 				# The DialogueManager can't be referenced directly here so we need to get it by its path
