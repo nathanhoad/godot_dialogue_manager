@@ -654,7 +654,13 @@ func parse_dialogue_line(tree_line: DMTreeLine, line: DMCompiledLine, siblings: 
 			if i == 0 and " =>" in tree_line.text:
 				add_error(tree_line.line_number, tree_line.indent, DMConstants.ERR_NESTED_DIALOGUE_INVALID_JUMP)
 
-			tree_line.text += "\n" + child_line.text
+			# If the previous line ended with "\" then treat this as the same line...
+			if (i == 0 and tree_line.text.strip_edges().ends_with("\\")) \
+				or (i > 0 and tree_line.children[i-1].text.strip_edges().ends_with("\\")):
+				tree_line.text = tree_line.text.trim_suffix(" \\").trim_suffix("\\") + " " + child_line.text
+			# ...otherwise its a new line.
+			else:
+				tree_line.text += "\n" + child_line.text
 		elif child.type == DMConstants.TYPE_UNKNOWN:
 			tree_line.text += "\n"
 		else:

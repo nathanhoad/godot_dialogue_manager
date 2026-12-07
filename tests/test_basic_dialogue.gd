@@ -102,7 +102,16 @@ Nathan: This is the first line.
 	This is the second line.")
 
 	assert(output.errors.is_empty(), "Should have no errors.")
-	assert(output.lines["2"].text == "This is the first line.\nThis is the second line.", "Should concatenate the lines.")
+	assert(output.lines["2"].text == "This is the first line.\nThis is the second line.", "Should concatenate the lines with a newline.")
+
+	output = compile("
+~ start
+Nathan: This is the first line. \\
+	This should be on the same \\
+	line.")
+
+	assert(output.errors.is_empty(), "Should have no errors.")
+	assert(output.lines["2"].text == "This is the first line. This should be on the same line.", "Should concatenate the lines with no newline.")
 
 	output = compile("
 ~ start
