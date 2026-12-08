@@ -109,6 +109,63 @@ Nathan: I can also emit signals[$> SomeGlobal.some_signal.emit()] inline.
 
 Inline mutations that use `await` in their implementation will pause typing of dialogue until they resolve. To ignore awaiting, add a ">" after the "$>" directive - e.g. "[\$>> something()]".
 
+### Skippable mutations
+
+Calling `DialogueManager.skip_mutations()` (for example, when the player presses a "skip" button) will stop waiting for any mutations that are currently running and continue on with the dialogue.
+
+By default, mutation methods that are skipped mid-flight will keep running in the background. To have specific behaviour when a mutation is skipped, start a mutation batch in the method and use it to wait for things:
+
+```gdscript
+func walk_to_and_pause(target: Vector2) -> void:
+    var batch: DMMutationBatch = DialogueManager.start_mutation_batch()
+
+    navigation_agent.target_position = target
+    await batch.wait_for_signal(navigation_agent.navigation_finished)
+    await batch.wait_for_seconds(1)
+
+    if batch.is_skipped:
+        global_position = target
+```
+
+```csharp
+public async Task WalkToAndPause(Vector2 target)
+{
+  using var batch = DialogueManager.StartMutationBatch();
+
+  navigationAgent.TargetPosition = target;
+  await batch.WaitForSignal(navigationAgent, NavigationAgent2D.SignalName.NavigationFinished);
+  await batch.WaitForSeconds(1);
+
+  if (batch.IsSkipped)
+  {
+    GlobalPosition = target;
+  }
+}
+```
+
+> [!IMPORTANT]
+> In C#, declare the batch with `using` so that it stops listening for skips when the method ends (see [Skippable mutations in the C# wrapper](./csharp.md#skippable-mutations)).
+
+When mutations are skipped, the current wait and any waits after it return straight away, so the method runs through to its end before the dialogue continues.
+
+> [!WARNING]
+> A skipped method that doesn't use a batch is still running when the dialogue moves on, so anything that depends on it finishing happens late. For example, skipping `set name = await_some_name()` continues the dialogue straight away but `name` isn't set until `await_some_name()` eventually returns, and any lines before then will see the old value. Use a batch in methods like that so they can return a value as soon as they are skipped.
+
+> [!NOTE]
+> Dialogue Manager doesn't keep track of which mutation a batch belongs to, so `skip_mutations()` skips every batch that is running at the time, including any started from outside of dialogue. If you have more than one dialogue running at the same time then it stops all of them from waiting for their mutations.
+>
+> That includes dialogue that you have stopped showing while it was still waiting for a mutation (eg. its balloon was freed part way through). That dialogue is still waiting in the background, so a later `skip_mutations()` lets it carry on, running any mutations that come next and emitting `got_dialogue` or `dialogue_ended`.
+>
+> To close dialogue early without leaving anything waiting, only free the balloon once it isn't waiting for its next line. If it is in the middle of `await get_next_dialogue_line()`, let that call return first (call `skip_mutations()` if you don't want to wait for it) and then free the balloon instead of showing the line.
+
+A batch can also be skipped by itself by calling `batch.skip()`, and it emits `skipped` when it gets skipped.
+
+A batch stops listening for skips once the mutation method that started it has ended. If you keep a batch around for longer than that (eg. in a property), call `batch.finish()` when the mutation is done so that a later skip doesn't affect it.
+
+For everything a batch can do, see the [DMMutationBatch documentation](./api-dmmutationbatch.md).
+
+Skipping a built-in `wait` for input emits `skipped_waiting_for_input` instead of `waited_for_input`, so anything that you show on `waiting_for_input` should be hidden on either of them.
+
 ## Extra Game States
 
 You can pass an array of nodes/objects/dictionaries as the `extra_game_states` parameter when [requesting a line of dialogue](./api-dialoguemanager.md#get_next_dialogue_line) which will also be checked for possible mutation methods. Classes should be instantiated, even if their contents are static. Objects are iterated through in the order provided looking for a matching property. Here is an example:

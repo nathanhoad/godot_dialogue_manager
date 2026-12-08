@@ -55,6 +55,18 @@ public static event MutatedEventHandler? Mutated;
 
 Emitted when a mutation line is about to be run (not including `set` lines).
 
+### mutations_skipped
+
+```gdscript
+signal mutations_skipped
+```
+
+```csharp
+public static event MutationsSkippedEventHandler? MutationsSkipped;
+```
+
+Emitted when `skip_mutations()` is called (whether or not anything was running).
+
 ### passed_cue
 
 ```gdscript
@@ -89,7 +101,19 @@ signal waited_for_input
 public static event WaitedForInputEventHandler? WaitedForInput;
 ```
 
-Emitted when waiting for input received input.
+Emitted when waiting for input received input. This is not emitted if the wait is skipped by `skip_mutations()` (listen for `skipped_waiting_for_input` instead).
+
+### skipped_waiting_for_input
+
+```gdscript
+signal skipped_waiting_for_input
+```
+
+```csharp
+public static event SkippedWaitingForInputEventHandler? SkippedWaitingForInput;
+```
+
+Emitted when something that was waiting for input stops waiting without receiving any input (eg. it was skipped by `skip_mutations()`). Every `waiting_for_input` is followed by either this or `waited_for_input`.
 
 ## Properties
 
@@ -158,6 +182,34 @@ You can specify `mutation_behaviour` to be one of the values provided in the `Di
 
 > [!NOTE]
 > The example balloon only supports `Wait`.
+
+### skip_mutations
+
+```gdscript
+func skip_mutations() -> void
+```
+
+```csharp
+public static void SkipMutations()
+```
+
+Stops waiting for any mutations that are currently running (including any built-in `wait` mutations) so that dialogue can continue. This applies to every dialogue that is running at the time, not just one of them.
+
+A skipped mutation method keeps running in the background unless it waits for things using a batch from `start_mutation_batch()`, in which case it runs straight through to its end. See [Skippable mutations](./conditions-and-mutations.md#skippable-mutations).
+
+### start_mutation_batch
+
+```gdscript
+func start_mutation_batch() -> DMMutationBatch
+```
+
+```csharp
+public static DMMutationBatch StartMutationBatch()
+```
+
+Starts a batch of things to wait for that will be skipped the next time `skip_mutations()` is called. Use it inside a mutation method in place of plain `await`s.
+
+Returns a [`DMMutationBatch`](./api-dmmutationbatch.md).
 
 ### show_example_dialogue_balloon
 
