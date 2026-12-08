@@ -654,7 +654,7 @@ func _get_script_for_class_name(class_name_to_find: String) -> Script:
 # Get all members (methods, properties, signals, constants) in a built-in Class.
 func _get_members_from_built_in_class(class_object: Variant) -> Array[Dictionary]:
 	var members: Array[Dictionary] = []
-	var no_inheritance : bool = false
+	var no_inheritance : bool = true
 
 	for m: Dictionary in ClassDB.class_get_method_list(class_object, no_inheritance):
 		members.append({
