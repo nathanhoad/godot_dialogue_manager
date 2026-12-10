@@ -6,6 +6,8 @@ class_name DMCompiledLine extends RefCounted
 var id: String
 ## The static line ID (or translation key).
 var static_id: String = ""
+## A custom translation context (msgctxt) for this line. Leave empty to use the default one.
+var translation_context: String = ""
 ## The type of line.
 var type: String = ""
 ## The character name.
@@ -119,6 +121,8 @@ func to_data() -> Dictionary:
 
 			if static_id != text:
 				d.static_id = static_id
+			if not translation_context.is_empty():
+				d.translation_context = translation_context
 			if not expression.is_empty():
 				d.condition = expression
 			if not character.is_empty():
@@ -139,6 +143,8 @@ func to_data() -> Dictionary:
 
 			if static_id != text:
 				d.static_id = static_id
+			if not translation_context.is_empty():
+				d.translation_context = translation_context
 
 			if not character.is_empty():
 				d.character = character

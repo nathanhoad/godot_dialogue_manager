@@ -8,6 +8,16 @@ When enabled, lines will be translated by assuming that the line's static ID (eg
 
 When not enabled, lines will be translated by passing the line's text in as the translation key. If a static ID exists it will be passed to `tr` as the context.
 
+## Custom translation contexts
+
+A [processing hook](./processing-hooks.md) can set `translation_context` on a compiled line to override which context is used for `tr`:
+
+- the line text is always used as the translation key (any static ID is ignored);
+- the custom context becomes the `msgctxt` of the generated POT entry, regardless of the **use static IDs as translation keys** setting;
+- the CSV export keeps the key but does not replace the source text of the line with it (a key like `cantAfford` is not the text to translate).
+
+This is useful for shared phrases that appear in many dialogue files without repeating an `[ID:...]` tag.
+
 ## Static line IDs in dialogue
 
 Dialogue lines and response lines can specify a unique ID per line in the form of `[ID:SOME_KEY]` where "SOME_KEY" is a unique string identifying that line/response.

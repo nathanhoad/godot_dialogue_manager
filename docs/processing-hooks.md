@@ -37,6 +37,7 @@ Given each compiled line (as a `DMCompiledLine`) after it has been compiled.
 
 - `id: String` - The ID of the line
 - `static_id: String = ""` - The static line ID (or translation key).
+- `translation_context: String = ""` - A custom translation context (msgctxt) for the line. Leave empty to use the default one.
 - `type: String = ""` - The type of line.
 - `character: String = ""` - The character name.
 - `character_replacements: Array[Dictionary] = []` - Any interpolation expressions for the character name.
@@ -54,3 +55,35 @@ Given each compiled line (as a `DMCompiledLine`) after it has been compiled.
 - `next_sibling_id: String = ""` - The ID of the next sibling line.
 - `next_id_after: String = ""` - The ID after this line if it belongs to a block (eg. conditions).
 - `notes: String = ""` - Any doc comments attached to this line.
+
+## Custom translation contexts
+
+By default a line is translated with the `"dialogue"` context (or with its static ID as the context when **use static IDs as translation keys** is disabled). A processor can override that per line with `translation_context`:
+
+```gdscript
+extends DMDialogueProcessor
+
+const PHRASE_CONTEXT := "shared phrases"
+
+
+func _process_line(line: DMCompiledLine) -> void:
+  # Turn "$CANT_AFFORD" into the shared "cantAfford" key.
+  if line.text.begins_with("$"):
+    line.text = _to_camel_case(line.text.substr(1))
+    line.translation_context = PHRASE_CONTEXT
+
+
+func _to_camel_case(screaming_snake_case: String) -> String:
+  var parts: PackedStringArray = screaming_snake_case.to_lower().split("_")
+  var result: String = parts[0]
+  for i: int in range(1, parts.size()):
+    result += parts[i].capitalize()
+  return result
+```
+
+When a custom context is set:
+
+- the runtime calls `tr(line.text, line.translation_context)` and ignores the static ID;
+- the POT extractor uses the line text as `msgid` and the custom context as `msgctxt`, regardless of the **use static IDs as translation keys** setting;
+- the CSV export keeps the key but does not replace the source text of the line with it, since the key is usually a semantic identifier rather than authored text.
+

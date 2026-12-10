@@ -60,9 +60,36 @@ Nathan: Or is it Coco?
 	assert(compilation.lines["3"].character == "Coco", "Should replace character.")
 
 
+func test_can_set_custom_translation_context() -> void:
+	compilation.processor = TranslationContextProcessor.new()
+
+	compilation.compile("
+~ start
+Nathan: Hello.
+- Yes.
+=> END")
+
+	assert(compilation.data["2"].get("translation_context") == "shared", "Should store the context of a dialogue line.")
+	assert(compilation.data["3"].get("translation_context") == "shared", "Should store the context of a response.")
+
+
+func test_translation_context_is_optional() -> void:
+	compilation.compile("
+~ start
+Nathan: Hello.
+=> END")
+
+	assert(not compilation.data["2"].has("translation_context"), "Should not store an empty context.")
+
+
 class TestProcessor extends DMDialogueProcessor:
 	func _preprocess_line(raw_line: String) -> String:
 		return raw_line.replace("{macro}", "SOMETHING")
 
 	func _process_line(line: DMCompiledLine) -> void:
 		line.character = "Coco"
+
+
+class TranslationContextProcessor extends DMDialogueProcessor:
+	func _process_line(line: DMCompiledLine) -> void:
+		line.translation_context = "shared"

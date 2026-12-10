@@ -130,7 +130,10 @@ static func export_all_translations_to_csv(to_path: String, default_locale: Stri
 				line_to_save.resize(column_count)
 				line_to_save[0] = translation_key
 
-			line_to_save[default_locale_column] = line.text
+			# A line with a custom translation context usually has a semantic key instead of
+			# authored text, so don't replace its source text with the key.
+			if line.get(&"translation_context", "").is_empty():
+				line_to_save[default_locale_column] = line.text
 			if character_column > -1:
 				line_to_save[character_column] = "(response)" if line.type == DMConstants.TYPE_RESPONSE else line.get("character", "")
 			if notes_column > -1:
@@ -148,6 +151,9 @@ static func export_all_translations_to_csv(to_path: String, default_locale: Stri
 
 ## Get the key that a compiled line is looked up by at runtime.
 static func get_csv_key_for_line(line: Dictionary) -> String:
+	# A custom translation context always uses the line text as the key.
+	if not line.get(&"translation_context", "").is_empty(): return line.text
+
 	if not DMSettings.get_setting(DMSettings.USE_STATIC_IDS_AS_TRANSLATION_KEYS, true): return line.text
 
 	var static_id: String = line.get(&"static_id", line.text)

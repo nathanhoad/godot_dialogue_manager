@@ -773,6 +773,12 @@ func translate(data: Dictionary) -> String:
 	if TranslationServer.get_loaded_locales().size() == 0:
 		return data.text
 
+	# Lines can override the translation context (eg. to share one translation between
+	# several dialogue files without repeating static IDs).
+	var translation_context: String = data.get(&"translation_context", "")
+	if not translation_context.is_empty():
+		return tr(data.text, translation_context)
+
 	var static_id: String = data.get(&"static_id", data.text)
 	if DMSettings.get_setting(DMSettings.USE_STATIC_IDS_AS_TRANSLATION_KEYS, true):
 		if static_id.is_empty() or static_id == data.text:

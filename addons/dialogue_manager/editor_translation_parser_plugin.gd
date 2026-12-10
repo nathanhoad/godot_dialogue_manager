@@ -35,13 +35,21 @@ func _parse_file(path: String) -> Array[PackedStringArray]:
 
 		if not line.type in [DMConstants.TYPE_DIALOGUE, DMConstants.TYPE_RESPONSE]: continue
 
+		var translation_context: String = line.get(&"translation_context", "")
+
 		var static_id: String = line.get(&"static_id", line.text)
 		if static_id.is_empty():
 			static_id = line.text
 
-		if static_id in known_keys: continue
+		# A line with a custom translation context is identified by the context and its text,
+		# so the same text can be used in different contexts within a single file.
+		var entry_key: String = static_id
+		if not translation_context.is_empty():
+			entry_key = "%s|%s" % [translation_context, line.text]
 
-		known_keys.append(static_id)
+		if entry_key in known_keys: continue
+
+		known_keys.append(entry_key)
 		translated_lines.append(line)
 
 		var has_static_id: bool = static_id != "" and static_id != line.text
@@ -57,7 +65,17 @@ func _parse_file(path: String) -> Array[PackedStringArray]:
 			extra_details.append("Notes: %s" % line.get("notes", ""))
 		var notes: String = "\n".join(extra_details)
 
-		if use_static_id_as_key:
+		if not translation_context.is_empty():
+			# The line text is the translation key and the custom context is the msgctxt,
+			# regardless of the "use static IDs as translation keys" setting.
+			msgs.append(PackedStringArray([
+				line.text,
+				translation_context,
+				plural,
+				notes,
+				key
+			]))
+		elif use_static_id_as_key:
 			msgs.append(PackedStringArray([
 				static_id.replace('"', '\"') if has_static_id else line.text,
 				"dialogue",

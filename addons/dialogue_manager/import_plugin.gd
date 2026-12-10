@@ -5,7 +5,7 @@ class_name DMImportPlugin extends EditorImportPlugin
 signal compiled_resource(resource: DialogueResource)
 
 
-const COMPILER_VERSION: int = 18
+const COMPILER_VERSION: int = 19
 
 
 func _init() -> void:
