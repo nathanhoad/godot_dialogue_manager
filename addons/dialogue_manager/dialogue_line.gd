@@ -82,7 +82,7 @@ func refresh() -> void:
 		return
 
 	var resource: DialogueResource = load("uid://%s" % id.split("@")[0])
-	var next_dialogue_line: DialogueLine = await resource.get_next_dialogue_line(next_id, extra_game_states)
+	var next_dialogue_line: DialogueLine = await resource.get_next_dialogue_line(id, extra_game_states)
 	type = next_dialogue_line.type
 	next_id = next_dialogue_line.next_id
 	character = next_dialogue_line.character
