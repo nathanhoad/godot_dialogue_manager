@@ -1,7 +1,7 @@
 extends AbstractTest
 
 
-func test_indent_with_spaces() -> void:
+func test_can_indent_with_spaces() -> void:
 	var result: DMCompilerResult = compile("
 ~ start
 if true
@@ -19,7 +19,7 @@ if true
 	assert(result.errors.is_empty(), "Should have no errors.")
 
 
-func test_mixed_indentation() -> void:
+func test_handles_mixed_indentation() -> void:
 	var result: DMCompilerResult = compile("
 ~ start
 if true

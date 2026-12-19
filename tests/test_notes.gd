@@ -1,7 +1,7 @@
 extends AbstractTest
 
 
-func test_has_notes() -> void:
+func test_lines_can_have_notes() -> void:
 	var output: DMCompilerResult = compile("
 ~ start
 ## Dialogue comment
