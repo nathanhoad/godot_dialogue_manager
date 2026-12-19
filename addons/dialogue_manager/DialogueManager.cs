@@ -1365,6 +1365,37 @@ namespace DialogueManagerRuntime
 
 
         /// <summary>
+        /// Restore a <see cref="DialogueLine"/> from a <see cref="ToSerialized"/> string, providing any extra
+        /// game states that would have been used to fetch the line in the first place.
+        /// </summary>
+        /// <param name="serializedData"></param>
+        /// <param name="extraGameStates">Array of extra nodes to expose as state to the dialogue</param>
+        /// <returns>The restored dialogue line</returns>
+        public static async Task<DialogueLine?> NewFromSerialized(string serializedData, Array<Variant>? extraGameStates = null)
+        {
+            string[] bits = serializedData.Split("=>");
+            string[] idBits = bits[0].Split("@");
+            Resource resource = ResourceLoader.Load($"uid://{idBits[0]}");
+            DialogueLine? line = await DialogueManager.GetNextDialogueLine(resource, idBits[1], extraGameStates);
+            if (line == null) return null;
+
+            line.NextId = bits[1];
+            return line;
+        }
+
+
+        /// <summary>
+        /// Serialize this <see cref="DialogueLine"/> to a string. Restore with
+        /// <see cref="NewFromSerialized"/>.
+        /// </summary>
+        /// <returns></returns>
+        public string ToSerialized()
+        {
+            return $"{Id}=>{NextId}";
+        }
+
+
+        /// <summary>
         /// Check if a dialogue line has a given tag.
         /// </summary>
         /// <param name="tagName"></param>
