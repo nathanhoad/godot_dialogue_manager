@@ -18,7 +18,7 @@ Whenever that context node is in the current scene tree it will make it's target
 
 For example, if you have your player character scene and add a [`DialogueStateContext`](./nodes-dialoguestatecontext.md) node, you can give it an alias of "player" and set it's target to be the base node of the tree (the `CharacterBody2D` or whatever). Now, whenever your player is in the running root scene tree it can be referred to within dialogue as `player` and it's defined properties and methods are available as mutations.
 
-```
+```dialogue
 if player.health > 10
     Someone: Wow, you are at full health!
 ```
@@ -35,13 +35,13 @@ See [Conditions & Mutations](./conditions-and-mutations.md).
 
 To show some value of game state within a line of dialogue, wrap it in double curlies.
 
-```
+```dialogue
 Nathan: The value of some property is {{some_node_in_scope.some_property}}.
 ```
 
 Similarly, if the name of a character is based on a variable you can provide it in double curlies too:
 
-```
+```dialogue
 {{SomeGlobal.some_character_name}}: My name was provided by the player.
 ```
 
@@ -53,32 +53,33 @@ By default, variables will be resolved with `str` which calls `_to_string` on th
 
 If you need temporary variables that only exist during a dialogue conversation, you can use locals. Locals are temporary variables that only live for the current conversation. When the conversation ends or changes dialogue files, the variables are deleted.
 
-_Note: `locals` is a feature provided by the example balloon as a demonstration of handling temporary state, not a built-in feature of Dialogue Manager itself._
+> [!NOTE]
+> `locals` is a feature provided by the example balloon as a demonstration of handling temporary state, not a built-in feature of Dialogue Manager itself.
 
 You can create local variables in two ways:
 
 1. **Setting them within dialogue** using mutations:
 
-```
-~start
-Nathan: What would you like to know?
+    ```dialogue
+    ~ start
+    Nathan: What would you like to know?
 
-- Tell me about yourself [if not locals.asked_about_nathan /]
-    $> locals.asked_about_nathan = true
-    Nathan: Well, I'm a game developer who loves making dialogue systems.
-    => start
+    - Tell me about yourself [if not locals.asked_about_nathan /]
+        $> locals.asked_about_nathan = true
+        Nathan: Well, I'm a game developer who loves making dialogue systems.
+        => start
 
-- What's your favorite color? [if not locals.asked_favorite_color /]
-    $> locals.asked_favorite_color = true
-    Nathan: I'd say blue. It's calming.
-    => start
+    - What's your favorite color? [if not locals.asked_favorite_color /]
+        $> locals.asked_favorite_color = true
+        Nathan: I'd say blue. It's calming.
+        => start
 
-- That's all for now
-    Nathan: Alright, see you around!
-    => END
-```
+    - That's all for now
+        Nathan: Alright, see you around!
+        => END
+    ```
 
-1. **Passing extra game states** when starting dialogue (see [Extra Game States](./conditions-and-mutations.md#extra-game-states) for details). Variables from extra game states can be referenced directly without the `locals.` prefix.
+2. **Passing extra game states** when starting dialogue (see [Extra Game States](./conditions-and-mutations.md#extra-game-states) for details). Variables from extra game states can be referenced directly without the `locals.` prefix.
 
 ## Expression Jumps
 
@@ -88,4 +89,6 @@ You can use expressions as jump directives. The expression needs to resolve to a
 
 Expression jumps look something like:
 
-`=> {{SomeGlobal.some_property}}`
+```dialogue
+=> {{SomeGlobal.some_property}}
+```

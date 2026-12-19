@@ -30,8 +30,7 @@ namespace DialogueManagerRuntime
         /// <summary>
         /// The dialogue resource to use when starting dialogue.
         /// </summary>
-        [Export]
-        public Resource DialogueResource
+        [Export] public Resource DialogueResource
         {
             get => dialogueResource;
             set

@@ -197,7 +197,7 @@ If there were syntax errors, the method will fail.
 If there were no errors, you can use this ephemeral resource like normal:
 
 ```csharp
- var line = DialogueManager.ShowExampleDialogueBalloon(resource, "start");
+var line = DialogueManager.ShowExampleDialogueBalloon(resource, "start");
 ```
 
 ## Examples

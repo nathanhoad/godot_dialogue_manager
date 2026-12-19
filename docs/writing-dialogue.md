@@ -2,13 +2,13 @@
 
 The most basic dialogue is just a string:
 
-```
+```dialogue
 This is some dialogue.
 ```
 
 If you want to add a character that's doing the talking then include a name before a colon and then the dialogue:
 
-```
+```dialogue
 Nathan: This is me talking.
 ```
 
@@ -21,14 +21,14 @@ You can add some spice to your dialogue with [BBCode](https://docs.godotengine.o
 
 Lines of dialogue are written one after another:
 
-```
+```dialogue
 Nathan: I'll say this first.
 Nathan: Then I'll say this line.
 ```
 
 To add some interactivity to the dialogue you can specify responses. Responses are lines that begin with a `- `:
 
-```
+```dialogue
 - This is a response
 - This is a different response
 - And this is the last one
@@ -38,7 +38,7 @@ To add some interactivity to the dialogue you can specify responses. Responses a
 
 One way of branching the dialogue after a response is to nest some more dialogue below each response. Nested response dialogue can nest indefinitely as more and more branches get added
 
-```
+```dialogue
 Nathan: How many projects have you started and not finished?
 - Just a couple
 	Nathan: That's not so bad.
@@ -55,7 +55,7 @@ Nathan: How many projects have you started and not finished?
 
 Responses can include conditions that determine if they are selectable. To include a condition in a response, add a condition expression wrapped in square brackets, like this:
 
-```
+```dialogue
 - This is a normal response
 - This is a conditional response [if SomeGlobal.some_property == true /]
 ```
@@ -64,7 +64,7 @@ Responses can include conditions that determine if they are selectable. To inclu
 
 If you want to pick a random line out of multiple, you can mark the lines with a `%` at the start like this:
 
-```
+```dialogue
 Nathan: I will say this.
 % Nathan: And then I might say this
 % Nathan: Or maybe this
@@ -75,14 +75,14 @@ Each line will have an equal chance of being said.
 
 To weight lines, use a `%` followed by a number to weight by. For example, a `%2` will mean that line has twice the chance of being picked as a normal line.
 
-```
+```dialogue
 %3 Nathan: This line has a 60% chance of being picked
 %2 Nathan: This line has a 40% chance of being picked
 ```
 
 To separate multiple groups of random lines, use an empty line:
 
-```
+```dialogue
 % Group 1
 % Also group 1
 
@@ -92,7 +92,7 @@ To separate multiple groups of random lines, use an empty line:
 
 You can also have whole blocks be random:
 
-```
+```dialogue
 %
 	Nathan: This is the first block.
 	Nathan: Still the first block.
@@ -105,7 +105,7 @@ If the first random item is chosen it will play through both nested lines.
 
 If you need to annotate your lines with tags, you can wrap them in `[#` and `]`, separated by commas. So to specify "happy" and "surprised" tags for a line, you would do something like:
 
-```
+```dialogue
 Nathan: [#happy, #surprised] Oh, Hello!
 ```
 
@@ -113,7 +113,7 @@ At runtime, the `DialogueLine`'s `tags` property would include `["happy", "surpr
 
 You can also give tags values that can be accessed with the `get_tag_value` method on a `DialogueLine`:
 
-```
+```dialogue
 Nathan: [#mood=happy] Oh, Hello!
 ```
 
@@ -123,7 +123,7 @@ For this line of dialogue, the `tags` array would be `["mood=happy"]`, and `line
 
 If you would like multiple characters to speak at once the you can use the concurrent lines syntax. After a regular line of dialogue any lines that are to be spoken at the same time as it can be prefixed with "| ".
 
-```
+```dialogue
 Nathan: This is a regular line of dialogue.
 | Coco: And I'll say this line at the same time!
 | Lilly: And I'll say this too!
@@ -131,7 +131,8 @@ Nathan: This is a regular line of dialogue.
 
 To use concurrent line, access the `concurrent_lines` property on a `DialogueLine`.
 
-_NOTE: In an effort to keeps things simple, the built-in example balloon does not contain an implementation for concurrent lines._
+> [!NOTE]
+> In an effort to keeps things simple, the built-in example balloon does not contain an implementation for concurrent lines.
 
 ## Cues and Jumps
 
@@ -139,13 +140,13 @@ Cues are markers within your dialogue that you can start from and jump to. Usual
 
 Cues start with a `~ ` and are named (without any spaces):
 
-```
+```dialogue
 ~ this_is_a_cue
 ```
 
 To jump to a cue from somewhere in dialogue you can use a jump/goto line. Jump lines are prefixed with a `=> ` and then specify the cue to go to.
 
-```
+```dialogue
 => this_is_a_cue
 ```
 
@@ -153,7 +154,7 @@ When the dialogue runtime encounters a jump it will then direct the flow to that
 
 If you want to end the flow from within the dialogue you can jump to `END`:
 
-```
+```dialogue
 => END
 ```
 
@@ -165,7 +166,7 @@ If you want to force the end of the conversation regardless of any chained "jump
 
 Jumps can also be used inline for responses:
 
-```
+```dialogue
 ~ start
 Nathan: Well?
 - First one
@@ -184,7 +185,7 @@ If you have a dialogue file that contains common dialogue that you want to use i
 
 For example, we can have a `snippets.dialogue` file:
 
-```
+```dialogue
 ~ banter
 Nathan: Blah blah blah.
 => END
@@ -192,7 +193,7 @@ Nathan: Blah blah blah.
 
 Which we can then import into another dialogue file and jump to the `banter` cue from the snippets file (note the `=><` syntax which denotes to return to this line after the jumped dialogue finishes):
 
-```
+```dialogue
 import "res://snippets.dialogue" as snippets
 
 ~ start

@@ -16,7 +16,7 @@ If you're not in a position to do either of those things, you can just [give me 
 
 One of the most common causes is that you've implemented player movement inside `_process` instead of in `_unhandled_input`.
 
-For more of a guide, check out the code for my [beginner dialogue example project](https://github.com/nathanhoad/beginner_godot4_dialogue/blob/finished/characters/coco/coco.gd#L17) and [the video that goes with it](https://youtu.be/UhPFk8FSbd8).
+For more complex arrangements, you might need to implement a flag that you enabled when dialogue starts and then disable when the [**dialogue ended**](./api-dialoguemanager.md#dialogue-ended) signal is emitted.
 
 ## How do I detect when dialogue has finished?
 

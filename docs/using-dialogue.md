@@ -14,7 +14,7 @@ To request a line, call `await DialogueManager.get_next_dialogue_line(resource, 
 
 For example, if you have some dialogue like:
 
-```
+```dialogue
 ~ start
 
 Nathan: Hi! I'm Nathan.
@@ -35,6 +35,12 @@ var dialogue_line = await DialogueManager.get_next_dialogue_line(resource, "star
 var dialogue_line = await resource.get_next_dialogue_line("start")
 ```
 
+```csharp
+var resource = GD.Load<Resource>("res://some_dialogue.dialogue");
+// then
+var dialogueLine = await DialogueManager.GetNextDialogueLine(resource, "start");
+```
+
 Then `dialogue_line` would now hold a `DialogueLine` containing information for the line `Nathan: Hi! I'm Nathan`.
 
 To get the next line of dialogue, you can call `get_next_dialogue_line` again with `dialogue_line.next_id` as the cue:
@@ -53,15 +59,7 @@ For more information about `DialogueLine`s, see the [DialogueLine documentation]
 
 ## DialogueLabel node
 
-The addon provides a `DialogueLabel` node (an extension of the RichTextLabel node) which helps with rendering a line of dialogue text.
-
-This node is given a `dialogue_line` (mentioned above) and uses its properties to work out how to handle typing out the dialogue. It will automatically handle any `bb_code`, `wait`, `speed`, and `inline_mutation` references.
-
-Use `type_out()` to start typing out the text. The label will emit a `started_typing` signal as the text begins typing, and a `finished_typing` signal when it has finished typing.
-
-The label will emit a `paused_typing` signal (along with the duration of the pause) when there is a pause in the typing and a `spoke` signal (along with the letter typed and the current speed) when a letter was just typed.
-
-The `DialogueLabel` typing speed can be configured in your balloon by changing the `seconds_per_step` property. It will also automatically wait for a brief time when it encounters characters specified in the `pause_at_characters` property (by default, just ".").
+The addon provides a [DialogueLabel](./nodes-dialoguelabel.md) node (an extension of the RichTextLabel node) which helps with rendering a line of dialogue text.
 
 ## Using a custom `current_scene` implementation
 
@@ -69,10 +67,14 @@ If your game has its own method of managing what the "current scene" is, you mig
 
 ## Generating Dialogue Resources at runtime
 
-If you need to construct a dialogue resource at runtime, you can use `create_resource_from_text(string)`:
+If you need to construct a [dialogue resource](./api-dialogueresource.md) at runtime, you can use `create_resource_from_text(string)`:
 
 ```gdscript
 var resource = DialogueManager.create_resource_from_text("~ cue\nCharacter: Hello!")
+```
+
+```csharp
+var resource = DialogueManager.CreateResourceFromText("~ cue\nCharacter: Hello!");
 ```
 
 This will run the given text through the dialogue compiler.
@@ -83,4 +85,8 @@ If there were no errors, you can use this ephemeral resource like normal:
 
 ```gdscript
 var dialogue_line = await resource.get_next_dialogue_line("cue")
+```
+
+```csharp
+var dialogueLine = await resource.Call("get_next_dialogue_line", "cue");
 ```

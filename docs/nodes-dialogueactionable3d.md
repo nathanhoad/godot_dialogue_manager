@@ -8,108 +8,108 @@ An extension of `Area3D` that can help initiate dialogue.
 
 ## Signals
 
-### actioned
+### Actioned
 
 ```gdscript
 signal actioned()
 ```
 
 ```csharp
-[Signal] public delegate void ActionedEventHandler();
+[Signal] public delegate void ActionedEventHandler()
 ```
 
 Emitted when this actionable has `action()` called on it.
 
-### dialogue_ended  
+### Dialogue Ended
 
 ```gdscript
 signal dialogue_ended()
 ```
 
 ```csharp
-[Signal] public delegate void DialogueEndedEventHandler();
+[Signal] public delegate void DialogueEndedEventHandler()
 ```
 
-Emitted when the `DialogueResource` associated with this actionable ends.
+Emitted when the [DialogueResource](./api-dialogueresource.md) associated with this actionable ends.
 
 > [!WARNING]
 > The signal is also emitted if the same resource is used for multiple actionable nodes in the tree.
 
 ## Properties
 
-### dialogue_resource
+### Dialogue Resource
 
 ```gdscript
-var dialogue_resource: DialogueResource = null
+@export var dialogue_resource: DialogueResource = null
 ```
 
 ```csharp
-public Resource DialogueResource
+[Export] public Resource DialogueResource
 ```
 
-The [DialogueResource] to use when starting dialogue.
+The [DialogueResource](./api-dialogueresource.md) to use when starting dialogue.
 
-### dialogue_cue
+### Dialogue Cue
 
 ```gdscript
-var dialogue_cue: String = ""
+@export var dialogue_cue: String = ""
 ```
 
 ```csharp
-[Export] public string DialogueCue = "";
+[Export] public string DialogueCue = ""
 ```
 
 The target cue to start dialogue from.
 
-### dialogue_balloon
+### Dialogue Balloon
 
 ```gdscript
-var dialogue_balloon: Node
+@export var dialogue_balloon: Node
 ```
 
 ```csharp
-[Export] public PackedScene DialogueBalloon;
+[Export] public PackedScene DialogueBalloon
 ```
 
 The dialogue balloon that was last used by calling `action()` (if there was one).
 
-### action_when_scene_starts
+### Action When Scene Starts
 
 ```gdscript
-var action_when_scene_starts: bool = false
+@export var action_when_scene_starts: bool = false
 ```
 
 ```csharp
-[Export] public bool ActionWhenSceneStarts = false;
+[Export] public bool ActionWhenSceneStarts = false
 ```
 
 Automatically action this node when the scene starts. Used in conjunction with setting the dialogue resource and cue.
 
-### action_when_body_enters
+### Action When Body Enters
 
 ```gdscript
-var action_when_body_enters: bool = false
+@export var action_when_body_enters: bool = false
 ```
 
 ```csharp
-[Export] public bool ActionWhenBodyEnters = false;
+[Export] public bool ActionWhenBodyEnters = false
 ```
 
 Automatically action this node when a body enters. Used in conjunction with setting the dialogue resource and cue.
 
-### last_used_dialogue_balloon
+### Last Used Dialogue Line
 
 ```gdscript
 var last_used_dialogue_balloon: Node
 ```
 
 ```csharp
-public Node LastUsedDialogueBalloon;
+public Node LastUsedDialogueBalloon
 ```
 
 ## Methods
 
-### action
+### Action
 
 ```gdscript
 func action() -> void
@@ -119,9 +119,9 @@ func action() -> void
 public void Action()
 ```
 
-Action this actionable. If a `DialogueResource` and cue have been set on this node then it will start dialogue.
+Action this actionable. If a [DialogueResource](./api-dialogueresource.md) and cue have been set on this node then it will start dialogue.
 
-### get_nearest_actionable_to 
+### Get Nearest Actionable To 
 
 ```gdscript
 static func get_nearest_actionable_to(target_position: Vector3) -> Actionable3D

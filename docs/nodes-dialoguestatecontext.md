@@ -8,10 +8,10 @@ Use these in scenes where you want to make a given node available to dialogue wh
 
 ## Properties
 
-### alias 
+### Alias
 
 ```gdscript
-alias: String = ""
+@export var alias: String = ""
 ```
 
 ```csharp
@@ -20,10 +20,10 @@ alias: String = ""
 
 The name used in dialogue to refer to the exposed target node.
 
-### target
+### Target
 
 ```gdscript
-target: Node
+@export var target: Node
 ```
 
 ```csharp
