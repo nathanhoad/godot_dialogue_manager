@@ -4,7 +4,7 @@ A line of dialogue.
 
 ## Properties
 
-### character
+### Character
 
 ```gdscript
 var character: String
@@ -16,7 +16,7 @@ public string Character
 
 The name of the character speaking (or `""`).
 
-### concurrent_lines
+### Concurrent Lines
 
 ```gdscript
 var concurrent_lines: Array[DialogueLine]
@@ -28,7 +28,7 @@ public Array<DialogueLine> ConcurrentLines
 
 A list of lines that are to be spoken at the same time as this one.
 
-### id
+### ID
 
 ```gdscript
 var id: String
@@ -40,7 +40,7 @@ public string Id
 
 The ID of the line.
 
-### next_id
+### Next ID
 
 ```gdscript
 var next_id: String
@@ -52,7 +52,7 @@ public string NextId
 
 The ID of the next line of dialogue after this one.
 
-### responses
+### Responses
 
 ```gdscript
 var responses: Array[DialogueResponse]
@@ -64,7 +64,7 @@ public Array<DialogueResponse> Responses
 
 The list of responses to this line (if any).
 
-### static_id
+### Static ID
 
 ```gdscript
 var static_id: String
@@ -76,7 +76,7 @@ public string StaticId
 
 The key used to translate the text (or the whole text again if no ID was specified on the line).
 
-### tags
+### Tags
 
 ```gdscript
 var tags: PackedStringArray
@@ -88,7 +88,7 @@ public Array<string> Tags
 
 A list of tags.
 
-### text
+### Text
 
 ```gdscript
 var text: String
@@ -100,7 +100,7 @@ public string Text
 
 The text that the character is saying.
 
-### time
+### Time
 
 ```gdscript
 var time: string
@@ -112,26 +112,26 @@ public string Time
 
 ## Methods
 
-### to_serialized
+### To Serialized
 
 ```gdscript
 func to_serialized() -> String
 ```
 
 ```csharp
-public string ToSerialized()
+public static async Task<DialogueLine?> NewFromSerialized(string serializedData, Array<Variant>? extraGameStates = null)
 ```
 
 Convert a line of dialogue to a string that can be used to restore it later.
 
-### new_from_serialized
+### New From Serialized
 
 ```gdscript
 static func new_from_serialized(serialized_string: String, extra_game_states: Array = []) -> DialogueLine
 ```
 
 ```csharp
-public static async Task<DialogueLine?> NewFromSerialized(string serializedData, Array<Variant>? extraGameStates = null)
+public string ToSerialized()
 ```
 
 Restore a serialized line of dialogue. Pass in an array of game states if needed.

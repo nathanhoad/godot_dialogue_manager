@@ -20,7 +20,7 @@ func _process_line(line: DMCompiledLine) -> void:
 ## \_preprocess_line
 
 ```gdscript
-func _preprocess_line(raw_string: String) -> String:
+func _preprocess_line(raw_string: String) -> String
 ```
 
 Given the raw dialogue line (as a `String`) before any compiliation has happened and expects a valid dialogue line to be returned (which will then be compiled).
@@ -28,7 +28,7 @@ Given the raw dialogue line (as a `String`) before any compiliation has happened
 ## \_process_line
 
 ```gdscript
-func _process_line(line: DMCompiledLine) -> void:
+func _process_line(line: DMCompiledLine) -> void
 ```
 
 Given each compiled line (as a `DMCompiledLine`) after it has been compiled.

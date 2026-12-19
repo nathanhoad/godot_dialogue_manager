@@ -8,21 +8,21 @@ These are used in your character scenes to help mark a character's position rela
 
 ## Properties
 
-### character_name
+### Character Name
 
 ```gdscript
-var character_name: String = ""
+@export var character_name: String = ""
 ```
 
 ```csharp
-[Export] public string CharacterName = "";
+[Export] public string CharacterName = ""
 ```
 
 The name of the character this marker points to.
 
 ## Methods
 
-### all
+### All
 
 ```gdscript
 static func all() -> Array[DialogueMarker3D]
@@ -34,7 +34,7 @@ public static Array<DialogueMarker3D> All()
 
 Get all `DialogueMarker3D` nodes in the current scene tree.
 
-### find_for_character 
+### Find For Character
 
 ```gdscript
 static func find_for_character(target_character_name: String) -> DialogueMarker3D
@@ -46,7 +46,7 @@ public static DialogueMarker3D FindForCharacter(string targetCharacterName)
 
 Find a marker in the current scene tree that has a given character name.
 
-### get_position_in_viewport
+### Get Position In Viewport
 
 ```gdscript
 func get_position_in_viewport() -> Vector3

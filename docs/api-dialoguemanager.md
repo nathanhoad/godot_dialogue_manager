@@ -7,7 +7,7 @@ The main global interface to the Dialogue Manager.
 
 ## Signals
 
-### dialogue_ended
+### Dialogue Ended
 
 ```gdscript
 signal dialogue_ended(resource: DialogueResource)
@@ -19,7 +19,7 @@ public static event DialogueEndedEventHandler? DialogueEnded;
 
 Emitted when the next line of dialogue is empty and provides the calling resource.
 
-### dialogue_started
+### Dialogue Started
 
 ```gdscript
 signal dialogue_started(resource: DialogueResource)
@@ -31,7 +31,7 @@ public static event DialogueStartedEventHandler? DialogueStarted;
 
 Emitted when a dialogue balloon is created by `DialogueManager` and dialogue begins.
 
-### got_dialogue
+### Got Dialogue
 
 ```gdscript
 signal got_dialogue(line: DialogueLine)
@@ -43,7 +43,7 @@ public static event GotDialogueEventHandler? GotDialogue;
 
 Emitted when a dialogue line is found.
 
-### mutated
+### Mutated
 
 ```gdscript
 signal mutated(mutation: Dictionary)
@@ -55,7 +55,7 @@ public static event MutatedEventHandler? Mutated;
 
 Emitted when a mutation line is about to be run (not including `set` lines).
 
-### mutations_skipped
+### Mutations Skipped
 
 ```gdscript
 signal mutations_skipped
@@ -67,7 +67,7 @@ public static event MutationsSkippedEventHandler? MutationsSkipped;
 
 Emitted when `skip_mutations()` is called (whether or not anything was running).
 
-### passed_cue
+### Passed Cue
 
 ```gdscript
 signal passed_cue(cue: String)
@@ -79,7 +79,7 @@ public static event PassedCueEventHandler? PassedCue;
 
 Emitted when a cue marker is passed through.
 
-### waiting_for_input
+### Waiting For Input
 
 ```gdscript
 signal waiting_for_input
@@ -91,7 +91,7 @@ public static event WaitingForInputEventHandler? WaitingForInput;
 
 Emitted when waiting for input.
 
-### waited_for_input
+### Waited For Input
 
 ```gdscript
 signal waited_for_input
@@ -103,7 +103,7 @@ public static event WaitedForInputEventHandler? WaitedForInput;
 
 Emitted when waiting for input received input. This is not emitted if the wait is skipped by `skip_mutations()` (listen for `skipped_waiting_for_input` instead).
 
-### skipped_waiting_for_input
+### Skipped Waiting For Input
 
 ```gdscript
 signal skipped_waiting_for_input
@@ -117,7 +117,7 @@ Emitted when something that was waiting for input stops waiting without receivin
 
 ## Properties
 
-### get_current_scene
+### Get Current Scene
 
 ```gdscript
 var get_current_scene: Callable = func() -> Node:
@@ -131,7 +131,7 @@ Tell Dialogue Manager how to resolve what the "current scene" is. If you're usin
 
 ## Methods
 
-### show_dialogue_balloon
+### Show Dialogue Balloon
 
 ```gdscript
 func show_dialogue_balloon(resource: DialogueResource, cue: String = "", extra_game_states: Array = []) -> Node
@@ -145,7 +145,7 @@ Opens the dialogue balloon configured in settings (or the example balloon if non
 
 Returns the balloon's base node in case you want to `queue_free()` it yourself.
 
-### show_dialogue_balloon_scene
+### Show Dialogue Balloon Scene
 
 ```gdscript
 func show_dialogue_balloon_scene(balloon_scene: Node | String, resource: DialogueResource, cue: String = "", extra_game_states: Array = []) -> Node
@@ -159,7 +159,7 @@ Opens a dialogue balloon given in `balloon_scene`.
 
 Returns the balloon's base node in case you want to `queue_free()` it yourself.
 
-### get_next_dialogue_line
+### Get Next Dialogue Line
 
 ```gdscript
 func get_next_dialogue_line(resource: DialogueResource, key: String = "", extra_game_states: Array = [], mutation_behaviour: MutationBehaviour = MutationBehaviour.Wait) -> DialogueLine
@@ -183,7 +183,7 @@ You can specify `mutation_behaviour` to be one of the values provided in the `Di
 > [!NOTE]
 > The example balloon only supports `Wait`.
 
-### skip_mutations
+### Skip Mutations
 
 ```gdscript
 func skip_mutations() -> void
@@ -197,7 +197,7 @@ Stops waiting for any mutations that are currently running (including any built-
 
 A skipped mutation method keeps running in the background unless it waits for things using a batch from `start_mutation_batch()`, in which case it runs straight through to its end. See [Skippable mutations](./conditions-and-mutations.md#skippable-mutations).
 
-### start_mutation_batch
+### Start Mutation Batch
 
 ```gdscript
 func start_mutation_batch() -> DMMutationBatch
@@ -211,7 +211,7 @@ Starts a batch of things to wait for that will be skipped the next time `skip_mu
 
 Returns a [`DMMutationBatch`](./api-dmmutationbatch.md).
 
-### show_example_dialogue_balloon
+### Show Example Dialogue Balloon
 
 ```gdscript
 func show_example_dialogue_balloon(resource: DialogueResource, cue: String = "", extra_game_states: Array = []) -> CanvasLayer

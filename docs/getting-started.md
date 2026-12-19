@@ -36,7 +36,7 @@ You can test simple dialogue with the test scene.
 
 ## Opening it in game
 
-There are a bunch of ways to show dialogue in your game. The simplest is by calling [`DialogueManager.show_dialogue_balloon`](./api-dialoguemanager.md#show_dialogue_balloon).
+There are a bunch of ways to show dialogue in your game. The simplest is by calling [`DialogueManager.show_dialogue_balloon`](./api-dialoguemanager.md#show-dialogue-balloon).
 
 ```gdscript
 DialogueManager.show_dialogue_balloon(load("res://path/to/dialogue.dialogue"), "start")

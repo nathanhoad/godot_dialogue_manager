@@ -10,7 +10,7 @@ You can use conditional blocks to further branch your dialogue. Start a conditio
 
 Additional conditions use "elif" and you can use "else" to catch any other cases.
 
-```
+```dialogue
 if SomeGlobal.some_property >= 10
     Nathan: That property is greater than or equal to 10
 elif SomeGlobal.some_other_property == "some value"
@@ -19,18 +19,19 @@ else
     Nathan: If neither are true, I'll say this.
 ```
 
-_Note: To escape a condition line (i.e. if you wanted to start a dialogue line with "if"), you can prefix the condition keyword with a `\` (for example, `\if`)._
+> [!NOTE]
+> To escape a condition line (i.e. if you wanted to start a dialogue line with "if"), you can prefix the condition keyword with a `\` (for example, `\if`).
 
 Conditions can be joined with `and`/`or` and grouped with `(`,`)`. For example:
 
-```
+```dialogue
 if something == "a value" and (score < 0 or score > 100)
     Nathan: That condition was true!
 ```
 
 Responses can also have "if" conditions. Wrap these in `[` and `/]` (sometimes referred to as "self-closing").
 
-```
+```dialogue
 Nathan: What would you like?
 - This one [if SomeGlobal.some_property == 0 or some_node_in_scope.some_other_property == false /]
     Nathan: Ah, so you want this one?
@@ -42,19 +43,19 @@ If using a condition and a goto on a response line, make sure the goto is provid
 
 Conditions can also be used inline in a dialogue line when wrapped with "[if condition]" and "[/if]".
 
-```
+```dialogue
 Nathan: I have done this [if already_done]once again[/if]
 ```
 
 For simple this-or-that conditions, you can write them like this:
 
-```
+```dialogue
 Nathan: You have {{num_apples}} [if num_apples == 1]apple[else]apples[/if], nice!
 ```
 
 Randomised lines and randomised jump lines can also have conditions. Conditions for randomised lines go in square brackets after the `%` and before the line's content:
 
-```
+```dialogue
 % => some_cue
 %2 => some_other_cue
 % [if SomeGlobal.some_condition] => another_cue
@@ -64,7 +65,7 @@ Randomised lines and randomised jump lines can also have conditions. Conditions 
 
 To shortcut some if/elif/elif/elif chains you use a `match` line:
 
-```
+```dialogue
 match SomeGlobal.some_property
     when 1
         Nathan: It is 1.
@@ -78,7 +79,7 @@ match SomeGlobal.some_property
 
 You can also start a conditional block with "while". These blocks will loop as long as the condition is true.
 
-```
+```dialogue
 while SomeGlobal.some_property < 10
     Nathan: The property is still less than 10 - specifically, it is {{SomeGlobal.some_property}}.
     $> SomeGlobal.some_property += 1
@@ -89,7 +90,7 @@ Nathan: Now, we can move on.
 
 You can affect state with a line starting with `$>` (`set` and `do` are also supported but are considered deprecated).
 
-```
+```dialogue
 if SomeGlobal.has_met_nathan == false
     $> SomeGlobal.animate("Nathan", "Wave")
     Nathan: Hi, I'm Nathan.
@@ -102,7 +103,7 @@ In the example above, the dialogue manager would expect a global called `SomeGlo
 
 Mutations can also be used inline. Inline mutations will be called as the typed out dialogue reaches that point in the text.
 
-```
+```dialogue
 Nathan: I'm not sure we've met before [$> wave()]I'm Nathan.
 Nathan: I can also emit signals[$> SomeGlobal.some_signal.emit()] inline.
 ```
@@ -168,8 +169,9 @@ Skipping a built-in `wait` for input emits `skipped_waiting_for_input` instead o
 
 ## Extra Game States
 
-You can pass an array of nodes/objects/dictionaries as the `extra_game_states` parameter when [requesting a line of dialogue](./api-dialoguemanager.md#get_next_dialogue_line) which will also be checked for possible mutation methods. Classes should be instantiated, even if their contents are static. Objects are iterated through in the order provided looking for a matching property. Here is an example:
-```
+You can pass an array of nodes/objects/dictionaries as the `extra_game_states` parameter when [requesting a line of dialogue](./api-dialoguemanager.md#get-next-dialogue-line) which will also be checked for possible mutation methods. Classes should be instantiated, even if their contents are static. Objects are iterated through in the order provided looking for a matching property. Here is an example:
+
+```gdscript
 func pirate():
     print("yarrr")
 
@@ -183,9 +185,37 @@ func _ready() -> void:
     DialogueManager.show_example_dialogue_balloon(load("res://main.dialogue"), "start", [self, { "game" = GameStateClass.new() }]) 
 ```
 
-On the dialogue end, you can call functions directly from objects passed in (for example: `self.pirate()` can be called as `$> pirate()`) or through dereference of member variables or dictionary keys (for example: `$> game.hello()`):
+```csharp
+public void Pirate()
+{
+    GD.Print("yarrr");
+}
+
+public partial class GameStateClass : GodotObject
+{
+    public string PirateName { get; set; } = "phil";
+
+    public void Hello()
+    {
+        GD.Print("ahoy");
+    }
+}
+
+public override void _Ready()
+{
+    var extraStates = new Godot.Collections.Array<Variant>
+    {
+        this,
+        new Godot.Collections.Dictionary { { "game", new GameStateClass() } }
+    };
+    DialogueManager.ShowExampleDialogueBalloon(GD.Load<Resource>("res://main.dialogue"), "start", extraStates);
+}
 
 ```
+
+On the dialogue end, you can call functions directly from objects passed in (for example: `self.pirate()` can be called as `$> pirate()`) or through dereference of member variables or dictionary keys (for example: `$> game.hello()`):
+
+```dialogue
 ~ start
 $> game.hello()
 $> pirate()
@@ -202,7 +232,7 @@ Signals can be emitted similarly to how they are emitted in GDScript - by callin
 
 For example, if `SomeGlobal` has a signal called `some_signal` that has a single string parameter, you can emit it from dialogue like this:
 
-```
+```dialogue
 $> SomeGlobal.some_signal.emit("some argument")
 ```
 
@@ -210,7 +240,7 @@ $> SomeGlobal.some_signal.emit("some argument")
 
 In some cases you might want to refer to properties of an object that may or may not be defined. This is where you can make use of null coalescing:
 
-```
+```dialogue
 if some_node_reference?.name == "SomeNode"
     Nathan: Notice the "?." syntax?
 ```

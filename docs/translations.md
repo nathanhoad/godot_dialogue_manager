@@ -14,7 +14,7 @@ Dialogue lines and response lines can specify a unique ID per line in the form o
 
 For example:
 
-```
+```dialogue
 Nathan: Hi! I'm Nathan. [ID:HI_IM_NATHAN]
 Coco: Meow. [ID:MEOW]
 ```
@@ -42,11 +42,13 @@ Having context is essential for future translators. As you may know, in gettext 
 > [!NOTE]
 > This behaviour is impemented by Godot itself.
 
-```
+```dialogue
 ## This is the first time that Nathan meets Coco
 Nathan: Hi! I'm Nathan. [ID:HI_IM_NATHAN]
 Coco: Moew. [ID:MEOW]
 ```
+
+That comment will then show up in the PO files with something like this:
 
 ```
 #. TRANSLATORS: This is the first time that Nathan meets Coco

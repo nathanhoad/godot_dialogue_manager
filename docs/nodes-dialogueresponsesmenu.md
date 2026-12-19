@@ -8,7 +8,7 @@ Use this in your custom balloon for a simple dialogue responses menu for when di
 
 ## Signals
 
-### response_focused
+### Response Focused
 
 ```gdscript
 signal response_focused(response: Variant)
@@ -20,7 +20,7 @@ signal response_focused(response: Variant)
 
 Emitted when a response is focused.
 
-### response_selected
+### Response Selected
 
 ```gdscript
 signal response_selected(response: Variant)
@@ -34,7 +34,7 @@ Emitted when a response is selected.
 
 ## Properties
 
-### response_template
+### Response Template
 
 ```gdscript
 var response_template: Control
@@ -46,7 +46,7 @@ var response_template: Control
 
 Optionally specify a control to duplicate for each response.
 
-### next_action
+### Next Action
 
 ```gdscript
 var next_action: StringName = &""
@@ -58,46 +58,46 @@ var next_action: StringName = &""
 
 The action for accepting a response (is possibly overridden by parent dialogue balloon).
 
-### auto_configure_focus
+### Auto Configure Focus
 
 ```gdscript
-var auto_configure_focus: bool = true
+@export var auto_configure_focus: bool = true
 ```
 
 ```csharp
-[Export] public bool AutoConfigureFocus = true;
+[Export] public bool AutoConfigureFocus = true
 ```
 
 Automatically set up focus neighbours when the responses list changes.
 
-### auto_focus_first_item
+### Auto Focus First Item
 
 ```gdscript
-var auto_focus_first_item: bool = true
+@export var auto_focus_first_item: bool = true
 ```
 
 ```csharp
-[Export] public bool AutoFocusFirstItem = true;
+[Export] public bool AutoFocusFirstItem = true
 ```
 
 Automatically focus the first item when showing.
 
-### hide_failed_responses
+### Hide Failed Responses
 
 ```gdscript
-var hide_failed_responses: bool = false
+@export var hide_failed_responses: bool = false
 ```
 
 ```csharp
-[Export] public bool HideFailedResponses = false;
+[Export] public bool HideFailedResponses = false
 ```
 
 Hide any responses where a response's `is_allowed` is false.
 
-### responses 
+### Responses
 
 ```gdscript
-responses: Array = []
+var responses: Array = []
 ```
 
 ```csharp
@@ -108,7 +108,7 @@ The list of dialogue responses.
 
 ## Methods
 
-### get_menu_items
+### Get Menu Items
 
 ```gdscript
 func get_menu_items() -> Array
@@ -120,7 +120,7 @@ public Array<Control> GetMenuItems()
 
 Get the selectable items in the menu.
 
-### configure_focus
+### Configure Focus
 
 ```gdscript
 func configure_focus() -> void
