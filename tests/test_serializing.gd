@@ -1,7 +1,7 @@
 extends AbstractTest
 
 
-func test_serializing_dialogue_line() -> void:
+func test_dialogue_lines_can_be_serialized() -> void:
 	var resource: DialogueResource = load("res://tests/main.dialogue")
 
 	var line: DialogueLine = await resource.get_next_dialogue_line("start")

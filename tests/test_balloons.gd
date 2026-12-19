@@ -1,7 +1,7 @@
 extends AbstractTest
 
 
-func test_set_default_balloon() -> void:
+func test_can_set_default_balloon() -> void:
 	var result: Error = DialogueManager.set_default_balloon("not a scene")
 	assert(result == ERR_INVALID_DATA, "Should not work for bogus scenes.")
 

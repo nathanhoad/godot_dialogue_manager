@@ -609,7 +609,7 @@ Nathan: The static property is {{SomeClass.some_static_property}}.
 	assert(line.text == "The static property is 27.", "Should read static value.")
 
 
-func test_csharp_state() -> void:
+func test_can_use_csharp_state() -> void:
 	var resource: DialogueResource = create_resource("
 using CSharpState
 
@@ -634,7 +634,7 @@ if Things.FirstThing == ThingsProperty
 	assert(line.text == "The enum value matches.", "Should match enum value.")
 
 
-func test_csharp_mutation() -> void:
+func test_can_use_csharp_mutations() -> void:
 	var resource: DialogueResource = create_resource("
 using CSharpState
 
@@ -656,7 +656,7 @@ Nathan: Done!
 	assert(line.text == "Done!", "Should finish.")
 
 
-func test_csharp_overload() -> void:
+func test_handles_csharp_overloads() -> void:
 	var resource: DialogueResource = create_resource("
 using CSharpState
 
@@ -672,7 +672,7 @@ Nathan: Value is {{OverloadedMethod(\"test\")}}
 	assert(line.text == "Value is test!", "Should use string method.")
 
 
-func test_csharp_overload_with_inherited_type() -> void:
+func test_handles_csharp_overload_with_inherited_type() -> void:
 	var resource: DialogueResource = create_resource("
 using CSharpState
 
@@ -692,7 +692,7 @@ Nathan: Value is {{OverloadedMethod(some_node, 3)}}.
 	some_node.free()
 
 
-func test_csharp_static_members_by_class_name() -> void:
+func test_handles_csharp_static_members_by_class_name() -> void:
 	var resource: DialogueResource = create_resource("
 ~ start
 Nathan: Field is {{CSharpStaticState.StaticField}}, property is {{CSharpStaticState.StaticProperty}}, constant is {{CSharpStaticState.STATIC_CONSTANT}}, method is {{CSharpStaticState.StaticMethod()}}.
@@ -713,7 +713,7 @@ Nathan: Field is now {{CSharpStaticState.StaticField}}.
 	assert(line.text == "Field is now 101.", "Should apply operators to static members by class name.")
 
 
-func test_csharp_static_members_via_instance() -> void:
+func test_handles_csharp_static_members_via_instance() -> void:
 	var resource: DialogueResource = create_resource("
 ~ start
 $> StaticField = 5
@@ -731,7 +731,7 @@ Nathan: Field is {{state.StaticField}}.
 	assert(line.text == "Field is 6.", "Should read and write static members via a dotted instance.")
 
 
-func test_csharp_static_members_with_inherited_script_classes() -> void:
+func test_handles_csharp_static_members_with_inherited_script_classes() -> void:
 	var resource: DialogueResource = create_resource("
 ~ start
 Nathan: Base constant is {{CSharpBaseState.BASE_CONSTANT}} and base field is {{CSharpBaseState.BaseStaticField}}.
@@ -754,7 +754,7 @@ Nathan: Unrelated constant is {{CSharpStaticState.STATIC_CONSTANT}}.
 	assert(line.text == "Unrelated constant is 3.", "Should read static members of other classes when derived script classes exist.")
 
 
-func test_csharp_static_members_on_class_split_across_files() -> void:
+func test_handles_csharp_static_members_on_class_split_across_files() -> void:
 	var resource: DialogueResource = create_resource("
 ~ start
 Nathan: Constant is {{CSharpSplitState.SPLIT_CONSTANT}} and field is {{CSharpSplitState.SplitStaticField}}.
@@ -768,7 +768,7 @@ Nathan: Unrelated constant is {{CSharpStaticState.STATIC_CONSTANT}}.
 	assert(line.text == "Unrelated constant is 3.", "Should read static members of other classes when a class has more than one script path.")
 
 
-func test_csharp_static_members_inherited_from_base_class() -> void:
+func test_handles_csharp_static_members_inherited_from_base_class() -> void:
 	var resource: DialogueResource = create_resource("
 ~ start
 Nathan: Constant is {{CSharpDerivedState.BASE_CONSTANT}}, field is {{CSharpDerivedState.BaseStaticField}}, property is {{CSharpDerivedState.BaseStaticProperty}}, method is {{CSharpDerivedState.BaseStaticMethod()}}, enum is {{CSharpDerivedState.BaseThings.SecondBaseThing}}.
@@ -784,7 +784,7 @@ Nathan: Field is now {{CSharpBaseState.BaseStaticField}} and property is now {{C
 	assert(line.text == "Field is now 30 and property is now changed.", "Should assign inherited static members by derived class name.")
 
 
-func test_csharp_static_members_inherited_from_base_class_via_instance() -> void:
+func test_handles_csharp_static_members_inherited_from_base_class_via_instance() -> void:
 	var resource: DialogueResource = create_resource("
 ~ start
 $> BaseStaticField = 40
@@ -804,7 +804,7 @@ Nathan: Constant is {{state.BASE_CONSTANT}}, field is {{state.BaseStaticField}},
 	assert(line.text == "Constant is 5, field is 41, property is instance, method is 13, enum is 1.", "Should read and write inherited static members via a dotted instance.")
 
 
-func test_csharp_nested_types() -> void:
+func test_handles_csharp_nested_types() -> void:
 	var resource: DialogueResource = create_resource("
 ~ start
 Nathan: Constant is {{CSharpStaticState.Nested.NESTED_CONSTANT}}, field is {{CSharpStaticState.Nested.NestedField}}, property is {{CSharpStaticState.Nested.NestedProperty}}, method is {{CSharpStaticState.Nested.NestedMethod(4)}}.
@@ -833,7 +833,7 @@ if CSharpStaticState.Nested.NestedMethod(2) == 4
 	assert(line.text == "Via an instance is 11 and deepest.", "Should reach nested types via an instance.")
 
 
-func test_ignore_missing_state() -> void:
+func test_ignores_missing_state() -> void:
 	var resource: DialogueResource = create_resource("
 ~ start
 Nathan: This has {{missing_state}}.

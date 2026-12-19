@@ -48,7 +48,7 @@ func _run_tests(test_files: PackedStringArray) -> void:
 		var node: Node = load(get_script().resource_path.get_base_dir() + "/" + path).new()
 
 		if (is_limited_run and "func only_" in node.get_script().source_code) or not is_limited_run:
-			print_rich("[b]%s[/b]" % path.get_basename().replace("test_", "").replace("_", " ").to_upper())
+			print_rich("[b]%s[/b]\n" % path.get_basename().replace("test_", "").replace("_", " ").to_upper())
 
 		await node._before_all()
 
@@ -56,7 +56,7 @@ func _run_tests(test_files: PackedStringArray) -> void:
 			if (is_limited_run and method.name.begins_with("only_")) or (not is_limited_run and method.name.begins_with("test_")):
 				await node._before_each()
 				await node.call(method.name)
-				print_rich("\t[color=lime]o[/color] " + method.name.replace("only_", "").replace("test_", "").replace("_", " "))
+				print_rich("  ✅️ " + method.name.replace("only_", "").replace("test_", "").replace("_", " "))
 				tests_count += 1
 				await node._after_each()
 				did_run_a_test = true

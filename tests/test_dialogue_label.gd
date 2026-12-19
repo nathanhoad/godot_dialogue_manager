@@ -23,7 +23,7 @@ func _after_each() -> void:
 	label.queue_free()
 
 
-func test_type_out() -> void:
+func test_can_type_out() -> void:
 	label.dialogue_line = _make_line("Hello Dr. Coconut. How are you?")
 
 	await label.type_out()
@@ -36,7 +36,7 @@ func test_type_out() -> void:
 	assert(label.visible_characters == label.get_parsed_text().length(), "Should be finished typing.")
 
 
-func test_inline_mutations() -> void:
+func test_handles_inline_mutations() -> void:
 	var data: Dictionary = {
 		counter = 0
 	}
