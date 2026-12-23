@@ -134,10 +134,8 @@ namespace DialogueManagerRuntime
         /// <param name="value">The value that the method returned, if any.</param>
         [Signal] public delegate void ResolvedEventHandler(double id, Variant value);
 
-        private static readonly Random random = new();
-
-        private static readonly System.Collections.Generic.Dictionary<int, TaskCompletionSource<RefCounted?>> getNextLineRequests = [];
-        private static readonly System.Collections.Generic.Dictionary<int, TaskCompletionSource<RefCounted?>> getLineRequests = [];
+        private static int lastRequestId;
+        private static readonly System.Collections.Generic.Dictionary<int, TaskCompletionSource<RefCounted?>> lineRequests = [];
         private static readonly System.Collections.Generic.Dictionary<int, TaskCompletionSource<bool>> mutateRequests = [];
 
         private static Type[]? cachedAssemblyTypes;
@@ -154,27 +152,50 @@ namespace DialogueManagerRuntime
             return methods;
         }
 
-        private static void OnBridgeGetNextDialogueLineCompleted(int callId, RefCounted? line)
+        private static Variant SandboxArgument(DialogueSandbox? sandbox)
         {
-            if (getNextLineRequests.Remove(callId, out var tcs))
+            if (sandbox == null) return default;
+            // A disposed instance must never select the ordinary, unrestricted runtime.
+            if (!IsInstanceValid(sandbox.Native)) throw new ObjectDisposedException(nameof(DialogueSandbox));
+            return sandbox.Native;
+        }
+
+        // Register before calling the bridge. Some requests finish synchronously.
+        private static async Task<T> Request<T>(System.Collections.Generic.Dictionary<int, TaskCompletionSource<T>> pending, Action<int> send)
+        {
+            int id = ++lastRequestId;
+            var completion = new TaskCompletionSource<T>();
+            pending.Add(id, completion);
+            try
             {
-                tcs.SetResult(line);
+                send(id);
+                return await completion.Task;
             }
+            finally
+            {
+                pending.Remove(id);
+            }
+        }
+
+        private static async Task<DialogueLine?> RequestLine(Action<int> send)
+        {
+            var line = await Request(lineRequests, send);
+            return line == null ? null : new DialogueLine(line);
         }
 
         private static void OnBridgeGetLineCompleted(int callId, RefCounted? line)
         {
-            if (getLineRequests.Remove(callId, out var tcs))
+            if (lineRequests.TryGetValue(callId, out var completion))
             {
-                tcs.SetResult(line);
+                completion.TrySetResult(line);
             }
         }
 
         private static void OnBridgeMutated(int callId)
         {
-            if (mutateRequests.Remove(callId, out var tcs))
+            if (mutateRequests.TryGetValue(callId, out var completion))
             {
-                tcs.SetResult(true);
+                completion.TrySetResult(true);
             }
         }
 
@@ -194,7 +215,7 @@ namespace DialogueManagerRuntime
             dm.Connect("skipped_waiting_for_input", Callable.From(() => SkippedWaitingForInput?.Invoke()));
             dm.Connect("dialogue_ended", Callable.From((Resource dialogueResource) => DialogueEnded?.Invoke(dialogueResource)));
 
-            dm.Connect("bridge_get_next_dialogue_line_completed", Callable.From((int callId, RefCounted? line) => OnBridgeGetNextDialogueLineCompleted(callId, line)));
+            dm.Connect("bridge_get_next_dialogue_line_completed", Callable.From((int callId, RefCounted? line) => OnBridgeGetLineCompleted(callId, line)));
             dm.Connect("bridge_get_line_completed", Callable.From((int callId, RefCounted? line) => OnBridgeGetLineCompleted(callId, line)));
             dm.Connect("bridge_mutated", Callable.From((int callId) => OnBridgeMutated(callId)));
 
@@ -256,9 +277,18 @@ namespace DialogueManagerRuntime
         }
 
         /// <summary>
-        /// Used to resolve the load function used in <c>*.dialogue</c> files. Override this if you need safer loading or custom loading logic.
+        /// Override loading for trusted dialogue. Sandboxed dialogue only uses its registered dependencies.
         /// </summary>
-        public static Func<string, GodotObject> LoadFromWithinDialogue = GD.Load;
+        public static Func<string, GodotObject?>? LoadFromWithinDialogue
+        {
+            get => loadFromWithinDialogue;
+            set
+            {
+                Instance.Set("load_from_within_dialogue", value == null ? default(Callable) : Callable.From(value));
+                loadFromWithinDialogue = value;
+            }
+        }
+        private static Func<string, GodotObject?>? loadFromWithinDialogue = GD.Load;
 
         /// <summary>
         /// Set a filter hook for member access on GodotObject things. The delegate is
@@ -288,52 +318,45 @@ namespace DialogueManagerRuntime
         /// </summary>
         /// <param name="dialogueResource"></param>
         /// <param name="key"></param>
-        /// <param name="extraGameStates">Array of extra nodes to expose as state to the dialogue</param>
+        /// <param name="extraGameStates">Extra state, or dictionaries providing allowed inputs in a sandbox.</param>
         /// <param name="mutation_behaviour"></param>
+        /// <param name="sandbox">Pass the same sandbox on each request to continue using its grants.</param>
         /// <returns>The next dialogue line</returns>
-        public static async Task<DialogueLine?> GetNextDialogueLine(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, MutationBehaviour mutation_behaviour = MutationBehaviour.Wait)
+        public static Task<DialogueLine?> GetNextDialogueLine(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, MutationBehaviour mutation_behaviour = MutationBehaviour.Wait, DialogueSandbox? sandbox = null)
         {
-            int id = random.Next();
-            var tcs = new TaskCompletionSource<RefCounted?>();
-            getNextLineRequests[id] = tcs;
-
-            Instance.Call("_bridge_get_next_dialogue_line", id, dialogueResource, key, extraGameStates ?? [], (int)mutation_behaviour);
-
-            var line = await tcs.Task;
-            return line == null ? null : new DialogueLine(line);
+            return RequestLine(id => Instance.Call("_bridge_get_next_dialogue_line", id, dialogueResource, key, extraGameStates ?? [], (int)mutation_behaviour, SandboxArgument(sandbox)));
         }
 
 
         /// <summary>
-        /// Get a line by its ID
+        /// Get a line by its ID using the supplied sandbox, or normal game state when omitted.
         /// </summary>
-        /// <param name="dialogueResource"></param>
-        /// <param name="key"></param>
-        /// <param name="extraGameStates">Array of extra nodes to expose as state to the dialogue</param>
-        /// <returns></returns>
-        public static async Task<DialogueLine?> GetLine(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null)
+        public static Task<DialogueLine?> GetLine(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, DialogueSandbox? sandbox = null)
         {
-            int id = random.Next();
-            var tcs = new TaskCompletionSource<RefCounted?>();
-            getLineRequests[id] = tcs;
+            return RequestLine(id => Instance.Call("_bridge_get_line", id, dialogueResource, key, extraGameStates ?? [], SandboxArgument(sandbox)));
+        }
 
-            Instance.Call("_bridge_get_line", id, dialogueResource, key, extraGameStates ?? []);
 
-            var line = await tcs.Task;
-            return line == null ? null : new DialogueLine(line);
+        internal static Task<DialogueLine?> RestoreLine(string saved, Array<Variant>? extraGameStates, Resource? root, DialogueSandbox? sandbox)
+        {
+            return RequestLine(id => Instance.Call("_bridge_restore_line", id, saved, extraGameStates ?? [], root == null ? default(Variant) : root, SandboxArgument(sandbox)));
+        }
+
+
+        internal static Task RefreshLine(RefCounted line)
+        {
+            return Request(lineRequests, id => Instance.Call("_bridge_refresh_line", id, line));
         }
 
 
         /// <summary>
-        /// Generate a dialogue resource on the fly from some text
+        /// Compile dialogue text. Sandboxed compilation defers imports and returns null on errors.
+        /// The resource holds no permissions. Supply the sandbox again when playing it.
         /// </summary>
-        /// <param name="text"></param>
-        /// <returns></returns>
-        public static Resource CreateResourceFromText(string text)
+        public static Resource? CreateResourceFromText(string text, DialogueSandbox? sandbox = null)
         {
-            return (Resource)(GodotObject)Instance.Call("create_resource_from_text", text);
+            return Instance.Call("create_resource_from_text", text, SandboxArgument(sandbox)).AsGodotObject() as Resource;
         }
-
 
 
         /// <summary>
@@ -353,10 +376,11 @@ namespace DialogueManagerRuntime
         /// <param name="dialogueResource"></param>
         /// <param name="key"></param>
         /// <param name="extraGameStates"></param>
-        /// <returns></returns>
-        public static CanvasLayer ShowExampleDialogueBalloon(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null)
+        /// <param name="sandbox">Optional permissions for this balloon.</param>
+        /// <returns>The balloon, or null if it cannot accept the sandbox.</returns>
+        public static CanvasLayer? ShowExampleDialogueBalloon(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, DialogueSandbox? sandbox = null)
         {
-            return (CanvasLayer)(GodotObject)Instance.Call("show_example_dialogue_balloon", dialogueResource, key, extraGameStates ?? new Array<Variant>());
+            return Instance.Call("show_example_dialogue_balloon", dialogueResource, key, extraGameStates ?? [], SandboxArgument(sandbox)).AsGodotObject() as CanvasLayer;
         }
 
 
@@ -366,10 +390,11 @@ namespace DialogueManagerRuntime
         /// <param name="dialogueResource"></param>
         /// <param name="key"></param>
         /// <param name="extraGameStates"></param>
-        /// <returns></returns>
-        public static Node ShowDialogueBalloon(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null)
+        /// <param name="sandbox">Optional permissions for this balloon.</param>
+        /// <returns>The balloon, or null if it cannot accept the sandbox.</returns>
+        public static Node? ShowDialogueBalloon(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, DialogueSandbox? sandbox = null)
         {
-            return (Node)(GodotObject)Instance.Call("show_dialogue_balloon", dialogueResource, key, extraGameStates ?? new Array<Variant>());
+            return Instance.Call("show_dialogue_balloon", dialogueResource, key, extraGameStates ?? [], SandboxArgument(sandbox)).AsGodotObject() as Node;
         }
 
 
@@ -380,10 +405,11 @@ namespace DialogueManagerRuntime
         /// <param name="dialogueResource"></param>
         /// <param name="key"></param>
         /// <param name="extraGameStates"></param>
-        /// <returns></returns>
-        public static Node ShowDialogueBalloonScene(string balloonScene, Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null)
+        /// <param name="sandbox">Optional permissions for this balloon.</param>
+        /// <returns>The balloon, or null if it cannot accept the sandbox.</returns>
+        public static Node? ShowDialogueBalloonScene(string balloonScene, Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, DialogueSandbox? sandbox = null)
         {
-            return (Node)(GodotObject)Instance.Call("show_dialogue_balloon_scene", balloonScene, dialogueResource, key, extraGameStates ?? new Array<Variant>());
+            return ShowBalloonScene(balloonScene, dialogueResource, key, extraGameStates, sandbox);
         }
 
         /// <summary>
@@ -393,10 +419,11 @@ namespace DialogueManagerRuntime
         /// <param name="dialogueResource"></param>
         /// <param name="key"></param>
         /// <param name="extraGameStates"></param>
-        /// <returns></returns>
-        public static Node ShowDialogueBalloonScene(PackedScene balloonScene, Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null)
+        /// <param name="sandbox">Optional permissions for this balloon.</param>
+        /// <returns>The balloon, or null if it cannot accept the sandbox.</returns>
+        public static Node? ShowDialogueBalloonScene(PackedScene balloonScene, Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, DialogueSandbox? sandbox = null)
         {
-            return (Node)(GodotObject)Instance.Call("show_dialogue_balloon_scene", balloonScene, dialogueResource, key, extraGameStates ?? new Array<Variant>());
+            return ShowBalloonScene(balloonScene, dialogueResource, key, extraGameStates, sandbox);
         }
 
         /// <summary>
@@ -406,10 +433,17 @@ namespace DialogueManagerRuntime
         /// <param name="dialogueResource"></param>
         /// <param name="key"></param>
         /// <param name="extraGameStates"></param>
-        /// <returns></returns>
-        public static Node ShowDialogueBalloonScene(Node balloonScene, Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null)
+        /// <param name="sandbox">Optional permissions for this balloon.</param>
+        /// <returns>The balloon, or null if it cannot accept the sandbox.</returns>
+        public static Node? ShowDialogueBalloonScene(Node balloonScene, Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, DialogueSandbox? sandbox = null)
         {
-            return (Node)(GodotObject)Instance.Call("show_dialogue_balloon_scene", balloonScene, dialogueResource, key, extraGameStates ?? new Array<Variant>());
+            return ShowBalloonScene(balloonScene, dialogueResource, key, extraGameStates, sandbox);
+        }
+
+
+        private static Node? ShowBalloonScene(Variant balloonScene, Resource dialogueResource, string key, Array<Variant>? extraGameStates, DialogueSandbox? sandbox)
+        {
+            return Instance.Call("show_dialogue_balloon_scene", balloonScene, dialogueResource, key, extraGameStates ?? [], SandboxArgument(sandbox)).AsGodotObject() as Node;
         }
 
 
@@ -437,15 +471,18 @@ namespace DialogueManagerRuntime
         }
 
 
-        public static async Task Mutate(Dictionary mutation, Array<Variant>? extraGameStates = null, bool isInlineMutation = false)
+        /// <summary>
+        /// Run a standalone mutation. Use <see cref="DialogueLine.MutateInline"/> for a line's inline actions.
+        /// </summary>
+        public static Task Mutate(Dictionary mutation, Array<Variant>? extraGameStates = null, bool isInlineMutation = false, DialogueSandbox? sandbox = null)
         {
-            int id = random.Next();
-            var tcs = new TaskCompletionSource<bool>();
-            mutateRequests[id] = tcs;
+            return Request(mutateRequests, id => Instance.Call("_bridge_mutate", id, mutation, extraGameStates ?? [], isInlineMutation, SandboxArgument(sandbox)));
+        }
 
-            Instance.Call("_bridge_mutate", id, mutation, extraGameStates ?? new Array<Variant>(), isInlineMutation);
 
-            await tcs.Task;
+        internal static Task MutateInline(RefCounted line, Dictionary mutation, bool skip)
+        {
+            return Request(mutateRequests, id => Instance.Call("_bridge_mutate_inline", id, line, mutation, skip));
         }
 
 
@@ -1149,6 +1186,81 @@ namespace DialogueManagerRuntime
 
 
     /// <summary>
+    /// Explicit grants for dialogue. All checks and state live on the GDScript sandbox.
+    /// </summary>
+    public sealed class DialogueSandbox
+    {
+        /// <summary>The underlying instance for calls across the Godot language boundary.</summary>
+        public RefCounted Native { get; }
+
+        public DialogueSandbox()
+        {
+            Native = DialogueManager.Instance.Call("_bridge_create_sandbox").AsGodotObject() as RefCounted
+                ?? throw new InvalidOperationException("Could not create a DialogueSandbox.");
+        }
+
+        /// <summary>Wrap an existing sandbox, for example the fourth argument of a balloon's Start method.</summary>
+        public DialogueSandbox(RefCounted native)
+        {
+            if (!GodotObject.IsInstanceValid(native) || !(bool)DialogueManager.Instance.Call("_bridge_is_sandbox", native))
+            {
+                throw new ArgumentException("Expected a DialogueSandbox instance.", nameof(native));
+            }
+            Native = native;
+        }
+
+        /// <summary>Raised when a grant or a dialogue operation is denied.</summary>
+        public event Action<StringName, string> Denied
+        {
+            add => Native.Connect("denied", Callable.From(value));
+            remove => Native.Disconnect("denied", Callable.From(value));
+        }
+
+        /// <summary>Maximum automatic transitions per line request, including lookahead.</summary>
+        public int MaxSteps
+        {
+            get => (int)Native.Get("max_steps");
+            set => Native.Set("max_steps", value);
+        }
+
+        /// <summary>Export a snapshot of data. Writable values are local to this sandbox.</summary>
+        public DialogueSandbox AllowValue(string key, Variant value, bool writable = false)
+        {
+            Native.Call("allow_value", key, value, writable);
+            return this;
+        }
+
+        /// <summary>Accept one top-level key from the caller's extra state dictionaries.</summary>
+        public DialogueSandbox AllowInput(string key)
+        {
+            Native.Call("allow_input", key);
+            return this;
+        }
+
+        /// <summary>Export a synchronous getter and an optional single-argument setter.</summary>
+        public DialogueSandbox AllowProperty(string key, Callable getter, Callable setter = default)
+        {
+            Native.Call("allow_property", key, getter, setter);
+            return this;
+        }
+
+        /// <summary>Export one callable by name. Arguments and results must be data.</summary>
+        public DialogueSandbox AllowFunction(string key, Callable handler)
+        {
+            Native.Call("allow_function", key, handler);
+            return this;
+        }
+
+        /// <summary>Register a named dialogue import, data lookup or host-side tag asset.</summary>
+        public DialogueSandbox AllowDependency(string key, Variant value)
+        {
+            Native.Call("allow_dependency", key, value);
+            return this;
+        }
+    }
+
+
+    /// <summary>
     /// A batch of things that a mutation method waits for that can be skipped. Use <see cref="WaitForSignal"/>
     /// in place of <c>ToSignal</c> to make each step of the mutation skippable. Declare the batch
     /// with <c>using</c> so that it stops listening for skips when the mutation method ends.
@@ -1272,6 +1384,9 @@ namespace DialogueManagerRuntime
 
     public partial class DialogueLine : RefCounted
     {
+        // Delayed actions and UI helpers need the originating line's scope.
+        private readonly RefCounted native;
+
         /// <summary>
         /// The ID of this line
         /// </summary>
@@ -1310,7 +1425,7 @@ namespace DialogueManagerRuntime
         /// <summary>
         /// How long to show this line before advancing to the next. Either a float of seconds (as a string), <c>"auto"</c>, or empty string.
         /// </summary>
-        public string Time { get; private set; }
+        public string Time { get; private set; } = "";
 
         /// <summary>
         /// A map for speed changes when typing out the dialogue text.
@@ -1330,7 +1445,7 @@ namespace DialogueManagerRuntime
         /// <summary>
         /// A list of any extra game states to check when resolving variables and mutations.
         /// </summary>
-        public Array<Variant> ExtraGameStates { get; } = [];
+        public Array<Variant> ExtraGameStates { get; private set; } = [];
 
         /// <summary>
         /// Any #tags that were included in the line
@@ -1340,24 +1455,33 @@ namespace DialogueManagerRuntime
 
         public DialogueLine(RefCounted data)
         {
-            Id = (string)data.Get("id");
-            Type = (string)data.Get("type");
-            NextId = (string)data.Get("next_id");
-            Character = (string)data.Get("character");
-            Text = (string)data.Get("text");
-            StaticId = (string)data.Get("static_id");
-            Speeds = (Dictionary)data.Get("speeds");
-            InlineMutations = (Array<Godot.Collections.Array>)data.Get("inline_mutations");
-            Time = (string)data.Get("time");
-            Tags = (Array<string>)data.Get("tags");
-            ExtraGameStates = (Array<Variant>)data.Get("extra_game_states");
+            native = data;
+            ReadLine();
+        }
 
-            foreach (var concurrent_line_data in (Array<RefCounted>)data.Get("concurrent_lines"))
+
+        private void ReadLine()
+        {
+            Id = (string)native.Get("id");
+            Type = (string)native.Get("type");
+            NextId = (string)native.Get("next_id");
+            Character = (string)native.Get("character");
+            Text = (string)native.Get("text");
+            StaticId = (string)native.Get("static_id");
+            Speeds = (Dictionary)native.Get("speeds");
+            InlineMutations = (Array<Godot.Collections.Array>)native.Get("inline_mutations");
+            Time = (string)native.Get("time");
+            Tags = (Array<string>)native.Get("tags");
+            ExtraGameStates = (Array<Variant>)native.Get("extra_game_states");
+
+            ConcurrentLines.Clear();
+            foreach (var concurrent_line_data in (Array<RefCounted>)native.Get("concurrent_lines"))
             {
                 ConcurrentLines.Add(new DialogueLine(concurrent_line_data));
             }
 
-            foreach (var response in (Array<RefCounted>)data.Get("responses"))
+            Responses.Clear();
+            foreach (var response in (Array<RefCounted>)native.Get("responses"))
             {
                 Responses.Add(new DialogueResponse(response));
             }
@@ -1365,33 +1489,51 @@ namespace DialogueManagerRuntime
 
 
         /// <summary>
-        /// Restore a <see cref="DialogueLine"/> from a <see cref="ToSerialized"/> string, providing any extra
-        /// game states that would have been used to fetch the line in the first place.
+        /// Refresh the current line with its original permissions and state.
         /// </summary>
-        /// <param name="serializedData"></param>
-        /// <param name="extraGameStates">Array of extra nodes to expose as state to the dialogue</param>
-        /// <returns>The restored dialogue line</returns>
-        public static async Task<DialogueLine?> NewFromSerialized(string serializedData, Array<Variant>? extraGameStates = null)
+        public async Task Refresh()
         {
-            string[] bits = serializedData.Split("=>");
-            string[] idBits = bits[0].Split("@");
-            Resource resource = ResourceLoader.Load($"uid://{idBits[0]}");
-            DialogueLine? line = await DialogueManager.GetNextDialogueLine(resource, idBits[1], extraGameStates);
-            if (line == null) return null;
-
-            line.NextId = bits[1];
-            return line;
+            await DialogueManager.RefreshLine(native);
+            ReadLine();
         }
 
 
         /// <summary>
-        /// Serialize this <see cref="DialogueLine"/> to a string. Restore with
-        /// <see cref="NewFromSerialized"/>.
+        /// Restore a saved position. Sandboxed restores require the root dialogue resource.
         /// </summary>
-        /// <returns></returns>
+        public static Task<DialogueLine?> NewFromSerialized(string serializedData, Array<Variant>? extraGameStates = null, Resource? root = null, DialogueSandbox? sandbox = null)
+        {
+            return DialogueManager.RestoreLine(serializedData, extraGameStates, root, sandbox);
+        }
+
+
+        /// <summary>
+        /// Serialize the position, including any return addresses. Restore with <see cref="NewFromSerialized"/>.
+        /// </summary>
         public string ToSerialized()
         {
-            return $"{Id}=>{NextId}";
+            return (string)native.Call("_serialize_position", Id, NextId);
+        }
+
+
+        /// <summary>Run an inline action with the original line's permissions. Skip starts it without waiting.</summary>
+        public Task MutateInline(Dictionary mutation, bool skip = false)
+        {
+            return DialogueManager.MutateInline(native, mutation, skip);
+        }
+
+
+        /// <summary>Resolve a resource tag for the host UI using the original line's permissions.</summary>
+        public Resource? GetTagResource(string tagName)
+        {
+            return native.Call("get_tag_resource", tagName).AsGodotObject() as Resource;
+        }
+
+
+        /// <summary>Prepare dialogue or translated character text for a RichTextLabel.</summary>
+        public string FormatBbcode(string value)
+        {
+            return (string)native.Call("format_bbcode", value);
         }
 
 

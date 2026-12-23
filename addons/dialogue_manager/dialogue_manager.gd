@@ -75,23 +75,11 @@ var get_current_scene: Callable = func() -> Node:
 ## Override this if you need safer loading or custom loading logic.
 var load_from_within_dialogue: Callable = load
 
-## A filter hook: assign a [Callable] to restrict member access on objects at runtime.
-## [br][br]
-## The Callable is invoked whenever a thing's property, method, or string-keyed index is
-## about to be accessed. It should return [code]""[/code] to allow, or a non-empty error
-## string to deny. The error string is surfaced via [code]assert(false, err)[/code] (in
-## inner resolvers) or [code]show_error_for_missing_state_value(err, extra_game_states)[/code]
-## (where the game states are available).
-## [br][br]
-## It blocks 4 cases of code: [br]
-## 1. [code]thing.property[/code] [br]
-## 2. [code]thing.method()[/code] [br]
-## 3. assignment which is supported by DialogueManager [br]
-## 4. [code](thing as Variant)[lb]'property_name'[rb][/code] for non dictionary values, not only for [code]Object.get[/code] [br]
-##     - This is the equivalent to cpp's [code]Variant::get[/code] in gdscript. [br]
-## The default Callable allows everything.
-var validate_member_access: Callable = func(_thing: Variant, _member: StringName, _member_kind: StringName) -> String:
-	return ""
+## Optional member filter for trusted dialogue. The callback receives a receiver
+## (Variant), a name and one of method, property, property_set or index.
+## Return an empty string to permit access or an error message to deny it.
+## For untrusted source, pass a [DialogueSandbox] when compiling and requesting lines.
+var validate_member_access: Callable = DMDialogueAccess.allow_all
 
 var _has_loaded_autoloads: bool = false
 var _autoloads: Dictionary = {}
@@ -154,36 +142,46 @@ func _capture(message: String, data: Array) -> bool:
 
 
 ## Step through lines and run any mutations until we either hit some dialogue or the end of the conversation
-func get_next_dialogue_line(resource: DialogueResource, key: String = "", extra_game_states: Array = [], mutation_behaviour: DMConstants.MutationBehaviour = DMConstants.MutationBehaviour.Wait) -> DialogueLine:
-	var line: DialogueLine = await _get_next_dialogue_line(resource, key, extra_game_states, mutation_behaviour)
+func get_next_dialogue_line(resource: DialogueResource, key: String = "", extra_game_states: Array = [], mutation_behaviour: DMConstants.MutationBehaviour = DMConstants.MutationBehaviour.Wait, sandbox: DialogueSandbox = null) -> DialogueLine:
+	var access: DMDialogueAccess = _create_access(resource, extra_game_states, sandbox)
+	var line: DialogueLine = await _get_next_dialogue_line(resource, key, mutation_behaviour, access)
 	if line == null:
 		# End the conversation
 		dialogue_ended.emit(resource)
 	return line
 
 
-# Internal line getter.
-func _get_next_dialogue_line(resource: DialogueResource, key: String = "", extra_game_states: Array = [], mutation_behaviour: DMConstants.MutationBehaviour = DMConstants.MutationBehaviour.Wait) -> DialogueLine:
-	# You have to provide a valid dialogue resource
-	if resource == null:
-		assert(false, DMConstants.translate(&"runtime.no_resource"))
-	if resource.lines.size() == 0:
-		assert(false, DMConstants.translate(&"runtime.no_content").format({ file_path = resource.resource_path }))
-
-	# Inject any "using" states into the game_states
+# One context follows a request through jumps, mutations and responses. Never
+# modify the caller's state array or store internal fields in a host dictionary.
+func _create_access(resource: DialogueResource, supplied: Array, policy: DialogueSandbox = null) -> DMDialogueAccess:
+	var access: DMDialogueAccess = DMDialogueAccess.new(policy, load_from_within_dialogue, validate_member_access, show_error_for_missing_state_value)
+	access.start(resource, supplied)
+	if resource == null or policy != null:
+		return access
 	for state_name: String in resource.using_states:
-		var autoload: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null(state_name)
+		var autoload: Node = get_tree().root.get_node_or_null(state_name)
 		if autoload == null:
 			printerr(DMConstants.translate(&"runtime.unknown_autoload").format({ autoload = state_name }))
 		else:
-			extra_game_states = [autoload] + extra_game_states
-
-	# Inject "self" into the extra game states.
+			access.states.push_front(autoload)
 	if include_dialogue_resource_as_self:
-		_inject_state("self", resource, extra_game_states)
+		access.internal.self = resource
+	if include_dialogue_resource_as_self or EngineDebugger.is_active():
+		access.states.push_front(access.internal)
+	return access
 
-	# Get the line data
-	var dialogue_line: DialogueLine = await get_line(resource, key, extra_game_states)
+
+# Internal line getter.
+func _get_next_dialogue_line(resource: DialogueResource, key: String, mutation_behaviour: DMConstants.MutationBehaviour, access: DMDialogueAccess) -> DialogueLine:
+	# You have to provide a valid dialogue resource
+	if resource == null:
+		assert(false, DMConstants.translate(&"runtime.no_resource"))
+	if resource.lines.is_empty():
+		if access.sandbox != null:
+			return access.deny(&"resource", "empty")
+		assert(false, DMConstants.translate(&"runtime.no_content").format({ file_path = resource.resource_path }))
+
+	var dialogue_line: DialogueLine = await _get_line(resource, key, access)
 
 	# If our dialogue is nothing then we hit the end
 	if not _is_valid(dialogue_line):
@@ -194,23 +192,29 @@ func _get_next_dialogue_line(resource: DialogueResource, key: String = "", extra
 		var actual_next_id: String = dialogue_line.next_id.split("|")[0]
 		match mutation_behaviour:
 			DMConstants.MutationBehaviour.Wait:
-				await _mutate(dialogue_line.mutation, dialogue_line.extra_game_states)
+				await _mutate(dialogue_line.mutation, dialogue_line.extra_game_states, false, dialogue_line._access)
 			DMConstants.MutationBehaviour.DoNotWait:
 				# Nothing is waiting for this so there is nothing to skip
-				_run_mutation(dialogue_line.mutation, dialogue_line.extra_game_states)
+				_run_mutation(dialogue_line.mutation, dialogue_line.extra_game_states, false, dialogue_line._access)
 			DMConstants.MutationBehaviour.Skip:
 				pass
 		if actual_next_id in [DMConstants.ID_END_CONVERSATION, DMConstants.ID_NULL, null]:
 			return null
 		else:
-			return await _get_next_dialogue_line(resource, dialogue_line.next_id, dialogue_line.extra_game_states, mutation_behaviour)
+			return await _get_next_dialogue_line(resource, dialogue_line.next_id, mutation_behaviour, access)
 	else:
 		got_dialogue.emit.call_deferred(dialogue_line)
 		return dialogue_line
 
 
 ## Get a line by its ID
-func get_line(resource: DialogueResource, key: String, extra_game_states: Array) -> DialogueLine:
+func get_line(resource: DialogueResource, key: String, extra_game_states: Array, sandbox: DialogueSandbox = null) -> DialogueLine:
+	return await _get_line(resource, key, _create_access(resource, extra_game_states, sandbox))
+
+
+func _get_line(resource: DialogueResource, key: String, access: DMDialogueAccess) -> DialogueLine:
+	if not access.step():
+		return null
 	key = key.strip_edges()
 
 	# See if we were given a stack instead of just the one key
@@ -222,8 +226,10 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 	var previous_resource: DialogueResource = resource
 	if "@" in key:
 		var bits: PackedStringArray = key.split("@")
-		if bits[0] != _get_resource_uid(resource):
-			resource = load("uid://" + bits[0])
+		if bits[0] != access.uid_of(resource):
+			resource = access.resolve_dialogue(bits[0], resource)
+			if resource == null:
+				return null
 		key = bits[1]
 
 	# Key is blank so just use the first cue (or start of file)
@@ -236,7 +242,7 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 	# See if we just ended the conversation
 	if key in [DMConstants.ID_END, DMConstants.ID_NULL, null]:
 		if stack.size() > 0:
-			return await get_line(resource, "|".join(stack), extra_game_states)
+			return await _get_line(resource, "|".join(stack), access)
 		else:
 			return null
 	elif key == DMConstants.ID_END_CONVERSATION:
@@ -245,47 +251,60 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 	# See if it is a cue
 	if key.begins_with("~ "):
 		key = key.substr(2)
+	# A deferred import names a dependency, never a cached authorization.
+	if "/" in key and resource.imports.has(key.get_slice("/", 0)):
+		resource = access.import_dialogue(resource.imports[key.get_slice("/", 0)])
+		if resource == null:
+			return null
+		key = key.substr(key.find("/") + 1)
+		if "/" in key or not resource.cues.has(key):
+			return access.deny(&"goto", key)
+
 	if resource.cues.has(key):
 		key = resource.cues.get(key)
 		# Handle the resource reference if the cue had one
 		if "@" in key:
 			var bits: PackedStringArray = key.split("@")
-			if bits[0] != _get_resource_uid(resource):
-				resource = load("uid://" + bits[0])
+			if bits[0] != access.uid_of(resource):
+				resource = access.resolve_dialogue(bits[0], resource)
+				if resource == null:
+					return null
 			key = bits[1]
 
 	if key in resource.cues.values():
 		passed_cue.emit(resource.cues.find_key(key))
 
 	if not resource.lines.has(key):
-		assert(false, DMConstants.translate(&"errors.key_not_found").format({ key = key }))
+		if access.sandbox != null:
+			access.deny(&"goto", key)
+		elif not ignore_missing_state_values:
+			assert(false, DMConstants.translate(&"errors.key_not_found").format({ key = key }))
+		return null
 
-	var data: Dictionary = resource.lines.get(key)
+	var data: Dictionary = resource.lines.get(key).duplicate()
+	access = access.for_resource(resource)
+	if EngineDebugger.is_active() and access.sandbox == null:
+		access.internal.debugger = { resource_path = resource.resource_path, line_number = int(key) }
 
-	# Inject some debugger information into the game states.
-	_inject_state("debugger", {
-		resource_path = resource.resource_path,
-		line_number = int(key)
-	}, extra_game_states)
-
-	# If next_id is an expression we need to resolve it.
-	if data.has(&"next_id_expression"):
-		data.next_id = await _resolve(data.next_id_expression.duplicate(true), extra_game_states)
+	# Dynamic jumps belong to this request, never the shared compiled resource.
+	# Each response resolves its own destination when the choices are assembled.
+	if data.type != DMConstants.TYPE_RESPONSE and data.has(&"next_id_expression"):
+		data.next_id = await _resolve_destination(data, access)
 
 	# This cue key points to another cue key so we should jump there instead
 	if data.type == DMConstants.TYPE_CUE and data.next_id in resource.cues.values():
-		return await get_line(resource, data.next_id + id_trail, extra_game_states)
+		return await _get_line(resource, data.next_id + id_trail, access)
 
 	# Handle match statements
 	if data.type == DMConstants.TYPE_MATCH:
-		var value: Variant = await _resolve_condition_value(data, extra_game_states)
+		var value: Variant = await _resolve_condition_value(data, access)
 		var else_cases: Array[Dictionary] = data.cases.filter(func(s: Dictionary) -> bool: return s.has("is_else"))
 		var else_case: Dictionary = {} if else_cases.size() == 0 else else_cases.front()
 		var next_id: String = ""
 		for case: Dictionary in data.cases:
 			if case == else_case:
 				continue
-			elif await _check_case_value(value, case, extra_game_states):
+			elif await _check_case_value(value, case, access):
 				next_id = case.next_id
 				break
 		# Nothing matched so check for else case
@@ -294,21 +313,21 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 				next_id = else_case.next_id
 			else:
 				next_id = data.next_id_after
-		return await get_line(resource, next_id + id_trail, extra_game_states)
+		return await _get_line(resource, next_id + id_trail, access)
 
 	# Check for weighted random lines.
 	if data.has(&"siblings"):
 		# Only count siblings that pass their condition (if they have one).
-		var successful_siblings: Array = data.siblings.filter(func(sibling: Dictionary) -> bool: return not sibling.has("condition") or await _check_condition(sibling, extra_game_states))
+		var successful_siblings: Array = data.siblings.filter(func(sibling: Dictionary) -> bool: return not sibling.has("condition") or await _check_condition(sibling, access))
 		# If there are no siblings that pass their conditions then just skip over them all.
 		if successful_siblings.size() == 0:
-			return await get_line(resource, data.next_id + id_trail, extra_game_states)
+			return await _get_line(resource, data.next_id + id_trail, access)
 		# Otherwise, pick a random one.
 		var target_weight: float = _rng.randf_range(0, successful_siblings.reduce(func(total: float, sibling: Dictionary) -> float: return total + sibling.weight, 0))
 		var cummulative_weight: float = 0
 		for sibling: Dictionary in successful_siblings:
 			if target_weight < cummulative_weight + sibling.weight:
-				data = resource.lines.get(sibling.id)
+				data = resource.lines.get(sibling.id).duplicate()
 				break
 			else:
 				cummulative_weight += sibling.weight
@@ -317,31 +336,31 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 	if data.type in [DMConstants.TYPE_COMMENT, DMConstants.TYPE_UNKNOWN]:
 		if data.next_id in [DMConstants.ID_END, DMConstants.ID_NULL, null]:
 			if stack.size() > 0:
-				return await get_line(resource, "|".join(stack), extra_game_states)
+				return await _get_line(resource, "|".join(stack), access)
 			else:
 				return null
 		else:
-			return await get_line(resource, data.next_id + id_trail, extra_game_states)
+			return await _get_line(resource, data.next_id + id_trail, access)
 
 	# If the line is a random block then go to the start of the block.
 	elif data.type == DMConstants.TYPE_RANDOM:
-		return await get_line(resource, data.next_id + id_trail, extra_game_states)
+		return await _get_line(resource, data.next_id + id_trail, access)
 
 	# Check conditions.
 	elif data.type in [DMConstants.TYPE_CONDITION, DMConstants.TYPE_WHILE]:
 		# "else" will have no actual condition.
-		if await _check_condition(data, extra_game_states):
-			return await get_line(resource, data.next_id + id_trail, extra_game_states)
+		if await _check_condition(data, access):
+			return await _get_line(resource, data.next_id + id_trail, access)
 		elif data.has("next_sibling_id") and not data.next_sibling_id.is_empty():
-			return await get_line(resource, data.next_sibling_id + id_trail, extra_game_states)
+			return await _get_line(resource, data.next_sibling_id + id_trail, access)
 		else:
-			return await get_line(resource, data.next_id_after + id_trail, extra_game_states)
+			return await _get_line(resource, data.next_id_after + id_trail, access)
 
 	# Evaluate jumps.
 	elif data.type == DMConstants.TYPE_GOTO:
 		if data.is_snippet:
 			# Point the return address at this resource
-			var next_id_after: String = _get_id_with_resource(resource, data.next_id_after)
+			var next_id_after: String = access.line_id(resource, data.next_id_after)
 			if not id_trail.begins_with("|" + next_id_after):
 				id_trail = "|" + next_id_after + id_trail
 
@@ -349,26 +368,28 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 		var next_id: String = data.next_id
 		if "@" in next_id:
 			var bits: PackedStringArray = data.next_id.split("@")
-			resource = load("uid://" + bits[0])
+			resource = access.resolve_dialogue(bits[0], resource)
+			if resource == null:
+				return null
 			next_id = bits[1]
 
 		# If the cue isn't in this resource it might be back in the original one
-		if not resource.lines.has(next_id) and not resource.cues.has(next_id):
+		if not resource.lines.has(next_id) and not resource.cues.has(next_id) and not resource.imports.has(next_id.get_slice("/", 0)):
 			resource = previous_resource
 
-		return await get_line(resource, next_id + id_trail, extra_game_states)
+		return await _get_line(resource, next_id + id_trail, access)
 
 	elif data.type == DMConstants.TYPE_DIALOGUE:
 		if not data.has(&"id"):
 			data.id = key
 
 	# Set up a line object.
-	data = data.duplicate() # avoid circular reference
 	data.resource = resource
-	var line: DialogueLine = await create_dialogue_line(data, extra_game_states)
+	var line: DialogueLine = await _create_dialogue_line(data, access)
 
 	# If the jump point somehow has no content then just end.
 	if not line: return null
+	line._return_trail = id_trail
 
 	# Find any simultaneously said lines.
 	if data.has(&"concurrent_lines"):
@@ -376,13 +397,15 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 		if not data.concurrent_lines.has(data.id):
 			# Resolve IDs to their actual lines.
 			for line_id: String in data.concurrent_lines:
-				line.concurrent_lines.append(await get_line(resource, line_id, extra_game_states))
+				var concurrent: DialogueLine = await _get_line(resource, line_id, access)
+				if concurrent != null:
+					line.concurrent_lines.append(concurrent)
 
 	# If we are the first of a list of responses then get the other ones.
 	if data.type == DMConstants.TYPE_RESPONSE:
 		# Note: For some reason C# has occasional issues with using the responses property directly
 		# so instead we use set and get here.
-		line.set(&"responses", await _get_responses(data.get(&"responses", []), resource, id_trail, extra_game_states))
+		line.set(&"responses", await _get_responses(data.get(&"responses", []), resource, id_trail, access))
 		return line
 
 	# Inject the next node's responses if they have any.
@@ -398,9 +421,13 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 			var return_to_id: String = stack.front()
 			if "@" in return_to_id:
 				var bits: PackedStringArray = return_to_id.split("@")
-				if bits[0] != _get_resource_uid(resource):
-					next_line_resource = load("uid://" + bits[0])
+				if bits[0] != access.uid_of(resource):
+					next_line_resource = access.resolve_dialogue(bits[0], resource)
+					if next_line_resource == null:
+						return null
 				return_to_id = bits[1]
+			if not next_line_resource.lines.has(return_to_id):
+				return null
 			next_line = next_line_resource.lines.get(return_to_id)
 
 		# If the response line is marked as a cue then make sure to emit the passed_cue signal.
@@ -408,11 +435,13 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 			passed_cue.emit(resource.cues.find_key(line.next_id))
 
 		# If the responses come from a snippet then we need to come back here afterwards.
-		if not peeked_at_stack and next_line.type == DMConstants.TYPE_GOTO and next_line.is_snippet and not id_trail.begins_with("|" + _get_id_with_resource(resource, next_line.next_id_after)):
-			id_trail = "|" + _get_id_with_resource(resource, next_line.next_id_after) + id_trail
+		if not peeked_at_stack and next_line.type == DMConstants.TYPE_GOTO and next_line.is_snippet and not id_trail.begins_with("|" + access.line_id(resource, next_line.next_id_after)):
+			id_trail = "|" + access.line_id(resource, next_line.next_id_after) + id_trail
 
 		# If the next line is a cue then check where it points to see if that is a set of responses.
 		while [DMConstants.TYPE_CUE, DMConstants.TYPE_GOTO].has(next_line.type) and next_line_resource.lines.has(next_line.next_id):
+			if not access.step():
+				return null
 			next_line = next_line_resource.lines.get(next_line.next_id)
 
 		if next_line != null and next_line.type == DMConstants.TYPE_RESPONSE:
@@ -422,9 +451,9 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 				id_trail = "" if stack.size() <= 1 else "|" + "|".join(stack.slice(1))
 			# Note: For some reason C# has occasional issues with using the responses property directly
 			# so instead we use set and get here.
-			line.set(&"responses", await _get_responses(next_line.get(&"responses", []), next_line_resource, id_trail, extra_game_states))
+			line.set(&"responses", await _get_responses(next_line.get(&"responses", []), next_line_resource, id_trail, access))
 
-	line.next_id = "|".join(stack) if line.next_id == DMConstants.ID_NULL else _get_id_with_resource(resource, line.next_id) + id_trail
+	line.next_id = "|".join(stack) if line.next_id == DMConstants.ID_NULL else access.line_id(resource, line.next_id) + id_trail
 
 	if EngineDebugger.is_active():
 		EngineDebugger.send_message("dm:get_line", [line.id])
@@ -432,26 +461,23 @@ func get_line(resource: DialogueResource, key: String, extra_game_states: Array)
 	return line
 
 
-# Inject a value into the current states.
-func _inject_state(key: String, value: Variant, extra_game_states: Array) -> void:
-	if extra_game_states.size() > 0 and typeof(extra_game_states[0]) == TYPE_DICTIONARY and extra_game_states[0].has("self"):
-		extra_game_states[0][key] = value
-	else:
-		extra_game_states.insert(0, { key: value })
-
-
 ## Replace any variables, etc in the text.
-func get_resolved_line_data(data: Dictionary, extra_game_states: Array = []) -> DMResolvedLineData:
+func get_resolved_line_data(data: Dictionary, extra_game_states: Array = [], sandbox: DialogueSandbox = null) -> DMResolvedLineData:
+	return await _get_resolved_line_data(data.duplicate(), _create_access(data.get("resource"), extra_game_states, sandbox))
+
+
+func _get_resolved_line_data(data: Dictionary, access: DMDialogueAccess) -> DMResolvedLineData:
 	var text: String = translate(data)
 
 	# Resolve variables in the text
 	var text_replacements: Array[Dictionary] = data.get(&"text_replacements", [] as Array[Dictionary])
-	text = await _resolve_variables_in_text(text, text_replacements, extra_game_states)
+	text = await _resolve_variables_in_text(text, text_replacements, access)
 
 	# Resolve variables in tags
 	if data.has("tags"):
+		data.tags = data.tags.duplicate()
 		for i: int in data.tags.size():
-			data.tags[i] = await _resolve_variables_in_text(data.tags[i], [] , extra_game_states)
+			data.tags[i] = await _resolve_variables_in_text(data.tags[i], [], access)
 
 	var compilation: DMCompilation = DMCompilation.new()
 
@@ -477,7 +503,7 @@ func get_resolved_line_data(data: Dictionary, extra_game_states: Array = []) -> 
 				body = bits[0]
 				body_else = bits[1]
 			var condition: Dictionary = compilation.extract_condition("if " + condition_raw, false, 0)
-			var condition_passed: bool = await _check_condition({ condition = condition }, extra_game_states)
+			var condition_passed: bool = await _check_condition({ condition = condition }, access)
 			# If the condition fails then use the else of ""
 			if not condition_passed:
 				body = body_else
@@ -508,24 +534,25 @@ func get_resolved_line_data(data: Dictionary, extra_game_states: Array = []) -> 
 
 
 # Resolve any variables found in a string.
-func _resolve_variables_in_text(text: String, text_replacements: Array[Dictionary], extra_game_states: Array = []) -> String:
+func _resolve_variables_in_text(text: String, text_replacements: Array[Dictionary], access: DMDialogueAccess) -> String:
 	if text_replacements.size() == 0 and "{{" in text:
 		text_replacements = _expression_parser.extract_replacements(text, 0)
 
 	for replacement: Dictionary in text_replacements:
 		if replacement.has("error"):
+			if access.sandbox != null:
+				access.deny(&"expression", "replacement")
+				continue
 			assert(false, "%s \"%s\"" % [DMConstants.get_error_message(replacement.get("error")), text])
 
-		var value: Variant = await _resolve(replacement.expression.duplicate(true), extra_game_states)
+		var value: Variant = await _resolve(replacement.expression.duplicate(true), access)
 		var index: int = text.find(replacement.value_in_text)
 		if index == -1:
 			# The replacement wasn't found but maybe the regular quotes have been replaced
 			# by special quotes while translating.
 			index = text.replace("“", "\"").replace("”", "\"").find(replacement.value_in_text)
 		if index > -1:
-			if value is Object and "_to_dialogue_string" in value:
-				value = value._to_dialogue_string()
-			text = text.substr(0, index) + str(value) + text.substr(index + replacement.value_in_text.length())
+			text = text.substr(0, index) + access.stringify(value, true) + text.substr(index + replacement.value_in_text.length())
 
 	return text
 
@@ -567,17 +594,19 @@ func _shift_markers(markers: DMResolvedLineData, removed_start: int, removed_end
 
 
 ## Replace any variables, etc in the character name
-func get_resolved_character(data: Dictionary, extra_game_states: Array = []) -> String:
+func get_resolved_character(data: Dictionary, extra_game_states: Array = [], sandbox: DialogueSandbox = null) -> String:
+	return await _get_resolved_character(data, _create_access(data.get("resource"), extra_game_states, sandbox))
+
+
+func _get_resolved_character(data: Dictionary, access: DMDialogueAccess) -> String:
 	var character: String = data.get(&"character", "")
 
 	# Resolve variables
 	for replacement: Dictionary in data.get(&"character_replacements", []):
-		var value: Variant = await _resolve(replacement.expression.duplicate(true), extra_game_states)
+		var value: Variant = await _resolve(replacement.expression.duplicate(true), access)
 		var index: int = character.find(replacement.value_in_text)
 		if index > -1:
-			if value is Object and "_to_dialogue_string" in value:
-				value = value._to_dialogue_string()
-			character = character.substr(0, index) + str(value) + character.substr(index + replacement.value_in_text.length())
+			character = character.substr(0, index) + access.stringify(value, true) + character.substr(index + replacement.value_in_text.length())
 
 	# Resolve random groups
 	var random_regex: RegEx = RegEx.new()
@@ -589,11 +618,16 @@ func get_resolved_character(data: Dictionary, extra_game_states: Array = []) -> 
 	return character
 
 
-## Generate a dialogue resource on the fly from some text
-func create_resource_from_text(text: String) -> Resource:
-	var result: DMCompilerResult = DMCompiler.compile_string(text, "")
+## Compile dialogue source. The returned resource stores only content.
+## Pass the sandbox again when requesting a line or showing a balloon.
+func create_resource_from_text(text: String, sandbox: DialogueSandbox = null) -> DialogueResource:
+	var access: DMDialogueAccess = DMDialogueAccess.new(sandbox, load_from_within_dialogue, validate_member_access, show_error_for_missing_state_value)
+	var result: DMCompilerResult = DMCompiler._compile_string(text, "", access)
 
 	if result.errors.size() > 0:
+		if sandbox != null:
+			access.deny(&"compile", str(result.errors[0].line_number + 1))
+			return null
 		printerr(DMConstants.translate(&"runtime.errors").format({ count = result.errors.size() }))
 		for error: DMError in result.errors:
 			printerr(DMConstants.translate(&"runtime.error_detail").format({
@@ -604,6 +638,7 @@ func create_resource_from_text(text: String) -> Resource:
 
 	var resource: DialogueResource = DialogueResource.new()
 	resource.using_states = result.using_states
+	resource.imports = result.imports
 	resource.cues = result.cues
 	resource.first_cue = result.first_cue
 	resource.character_names = result.character_names
@@ -633,29 +668,31 @@ func set_default_balloon(balloon_scene: Variant) -> Error:
 
 
 ## Show the example balloon
-func show_example_dialogue_balloon(resource: DialogueResource, cue: String = "", extra_game_states: Array = []) -> CanvasLayer:
-	var balloon: Node = load(_get_example_balloon_path()).instantiate()
-	_start_balloon.call_deferred(balloon, resource, cue, extra_game_states)
-	return balloon
+func show_example_dialogue_balloon(resource: DialogueResource, cue: String = "", extra_game_states: Array = [], sandbox: DialogueSandbox = null) -> CanvasLayer:
+	return show_dialogue_balloon_scene(_get_example_balloon_path(), resource, cue, extra_game_states, sandbox) as CanvasLayer
 
 
 ## Show the configured dialogue balloon
-func show_dialogue_balloon(resource: DialogueResource, cue: String = "", extra_game_states: Array = []) -> Node:
+func show_dialogue_balloon(resource: DialogueResource, cue: String = "", extra_game_states: Array = [], sandbox: DialogueSandbox = null) -> Node:
 	var balloon_path: String = DMSettings.get_setting(DMSettings.BALLOON_PATH, _get_example_balloon_path())
 	if not ResourceLoader.exists(balloon_path):
 		balloon_path = _get_example_balloon_path()
-	return show_dialogue_balloon_scene(balloon_path, resource, cue, extra_game_states)
+	return show_dialogue_balloon_scene(balloon_path, resource, cue, extra_game_states, sandbox)
 
 
 ## Show a given balloon scene
-func show_dialogue_balloon_scene(balloon_scene: Variant, resource: DialogueResource, cue: String = "", extra_game_states: Array = []) -> Node:
+func show_dialogue_balloon_scene(balloon_scene: Variant, resource: DialogueResource, cue: String = "", extra_game_states: Array = [], sandbox: DialogueSandbox = null) -> Node:
 	if balloon_scene is String:
 		balloon_scene = load(balloon_scene)
-	if balloon_scene is PackedScene:
-		balloon_scene = balloon_scene.instantiate()
-
-	var balloon: Node = balloon_scene
-	_start_balloon.call_deferred(balloon, resource, cue, extra_game_states)
+	var balloon: Node = balloon_scene.instantiate() if balloon_scene is PackedScene else balloon_scene
+	var start: Callable = Callable(balloon, &"start" if balloon.has_method(&"start") else &"Start")
+	# Never fall back to a legacy start method that would discard the policy.
+	if sandbox != null and (not start.is_valid() or start.get_argument_count() < 4):
+		sandbox.denied.emit(&"balloon", "start")
+		if balloon_scene is PackedScene:
+			balloon.free()
+		return null
+	_start_balloon.call_deferred(balloon, start, resource, cue, extra_game_states, sandbox)
 	return balloon
 
 
@@ -676,7 +713,7 @@ func static_id_to_line_ids(resource: DialogueResource, static_id: String) -> Pac
 
 
 # Call "start" on the given balloon.
-func _start_balloon(balloon: Node, resource: DialogueResource, cue: String, extra_game_states: Array) -> void:
+func _start_balloon(balloon: Node, start: Callable, resource: DialogueResource, cue: String, extra_game_states: Array, sandbox: DialogueSandbox) -> void:
 	dialogue_started.emit(resource)
 
 	assert(get_current_scene.is_valid())
@@ -687,12 +724,13 @@ func _start_balloon(balloon: Node, resource: DialogueResource, cue: String, extr
 
 	current_scene.add_child(balloon)
 
-	if balloon.has_method(&"start"):
-		balloon.start(resource, cue, extra_game_states)
-	elif balloon.has_method(&"Start"):
-		balloon.Start(resource, cue, extra_game_states)
-	else:
+	if not start.is_valid():
 		assert(false, DMConstants.translate(&"runtime.dialogue_balloon_missing_start_method"))
+	# Godot calls C# methods with their full argument list, including a null policy.
+	elif sandbox != null or (start.get_method() == &"Start" and start.get_argument_count() >= 4):
+		start.call(resource, cue, extra_game_states, sandbox)
+	else:
+		start.call(resource, cue, extra_game_states)
 
 
 # Get the path to the example balloon
@@ -717,25 +755,47 @@ func _get_dotnet_dialogue_manager() -> RefCounted:
 	return _dotnet_dialogue_manager
 
 
-func _bridge_get_next_dialogue_line(call_id: int, resource: DialogueResource, key: String, extra_game_states: Array = [], mutation_behaviour: int = DMConstants.MutationBehaviour.Wait) -> void:
-	# dotnet needs at least one await tick of the signal gets called too quickly
+func _bridge_create_sandbox() -> DialogueSandbox:
+	return DialogueSandbox.new()
+
+
+func _bridge_is_sandbox(value: RefCounted) -> bool:
+	return value is DialogueSandbox
+
+
+func _bridge_get_next_dialogue_line(call_id: int, resource: DialogueResource, key: String, extra_game_states: Array = [], mutation_behaviour: int = DMConstants.MutationBehaviour.Wait, sandbox: DialogueSandbox = null) -> void:
 	await Engine.get_main_loop().process_frame
-	var line: DialogueLine = await _get_next_dialogue_line(resource, key, extra_game_states, mutation_behaviour)
+	var access: DMDialogueAccess = _create_access(resource, extra_game_states, sandbox)
+	var line: DialogueLine = await _get_next_dialogue_line(resource, key, mutation_behaviour, access)
 	bridge_get_next_dialogue_line_completed.emit(call_id, line)
 	if line == null:
 		# End the conversation
 		dialogue_ended.emit(resource)
 
 
-func _bridge_get_line(call_id: int, resource: DialogueResource, key: String, extra_game_states: Array = []) -> void:
-	# dotnet needs at least one await tick of the signal gets called too quickly
+func _bridge_get_line(call_id: int, resource: DialogueResource, key: String, extra_game_states: Array = [], sandbox: DialogueSandbox = null) -> void:
 	await Engine.get_main_loop().process_frame
-	var line: DialogueLine = await get_line(resource, key, extra_game_states)
+	var line: DialogueLine = await get_line(resource, key, extra_game_states, sandbox)
 	bridge_get_line_completed.emit(call_id, line)
 
 
-func _bridge_mutate(call_id: int, mutation: Dictionary, extra_game_states: Array, is_inline_mutation: bool = false) -> void:
-	await _mutate(mutation, extra_game_states, is_inline_mutation)
+func _bridge_restore_line(call_id: int, saved: String, extra_game_states: Array, root: DialogueResource, sandbox: DialogueSandbox) -> void:
+	var line: DialogueLine = await DialogueLine.new_from_serialized(saved, extra_game_states, root, sandbox)
+	bridge_get_line_completed.emit(call_id, line)
+
+
+func _bridge_refresh_line(call_id: int, line: DialogueLine) -> void:
+	await line.refresh()
+	bridge_get_line_completed.emit(call_id, line)
+
+
+func _bridge_mutate(call_id: int, mutation: Dictionary, extra_game_states: Array, is_inline_mutation: bool = false, sandbox: DialogueSandbox = null) -> void:
+	await _mutate(mutation, extra_game_states, is_inline_mutation, _create_access(null, extra_game_states, sandbox))
+	bridge_mutated.emit(call_id)
+
+
+func _bridge_mutate_inline(call_id: int, line: DialogueLine, mutation: Dictionary, skip: bool) -> void:
+	await _mutate_inline(line, mutation, skip)
 	bridge_mutated.emit(call_id)
 
 
@@ -760,7 +820,7 @@ func show_error_for_missing_state_value(message: String, extra_game_states: Arra
 		push_error(message)
 	elif will_show:
 		# Let the debugger know before we break
-		if EngineDebugger.is_active() and extra_game_states.size() > 0:
+		if EngineDebugger.is_active() and not extra_game_states.is_empty() and extra_game_states[0] is Dictionary and extra_game_states[0].has("debugger"):
 			EngineDebugger.send_message("dm:debug", [extra_game_states[0].debugger])
 
 		# If you're here then you're missing a method or property in your game state. The error
@@ -787,15 +847,20 @@ func translate(data: Dictionary) -> String:
 
 
 # Create a line of dialogue
-func create_dialogue_line(data: Dictionary, extra_game_states: Array) -> DialogueLine:
+func create_dialogue_line(data: Dictionary, extra_game_states: Array, sandbox: DialogueSandbox = null) -> DialogueLine:
+	return await _create_dialogue_line(data.duplicate(), _create_access(data.get("resource"), extra_game_states, sandbox))
+
+
+func _create_dialogue_line(data: Dictionary, access: DMDialogueAccess) -> DialogueLine:
+	var line: DialogueLine
 	match data.type:
 		DMConstants.TYPE_DIALOGUE:
-			var resolved_data: DMResolvedLineData = await get_resolved_line_data(data, extra_game_states)
-			return DialogueLine.new({
-				id = _get_id_with_resource(data.resource, data.get(&"id", "")),
+			var resolved_data: DMResolvedLineData = await _get_resolved_line_data(data, access)
+			line = DialogueLine.new({
+				id = access.line_id(data.resource, data.get(&"id", "")),
 				type = DMConstants.TYPE_DIALOGUE,
 				next_id = data.next_id,
-				character = await get_resolved_character(data, extra_game_states),
+				character = await _get_resolved_character(data, access),
 				character_replacements = data.get(&"character_replacements", [] as Array[Dictionary]),
 				text = resolved_data.text,
 				text_replacements = data.get(&"text_replacements", [] as Array[Dictionary]),
@@ -804,40 +869,46 @@ func create_dialogue_line(data: Dictionary, extra_game_states: Array) -> Dialogu
 				inline_mutations = resolved_data.mutations,
 				time = resolved_data.time,
 				tags = data.get(&"tags", []),
-				extra_game_states = extra_game_states
+				extra_game_states = access.states
 			})
 
 		DMConstants.TYPE_RESPONSE:
-			return DialogueLine.new({
-				id = _get_id_with_resource(data.resource, data.get(&"id", "")),
+			line = DialogueLine.new({
+				id = access.line_id(data.resource, data.get(&"id", "")),
 				type = DMConstants.TYPE_RESPONSE,
 				next_id = data.next_id,
 				tags = data.get(&"tags", []),
-				extra_game_states = extra_game_states
+				extra_game_states = access.states
 			})
 
 		DMConstants.TYPE_MUTATION:
-			return DialogueLine.new({
-				id = _get_id_with_resource(data.resource, data.get(&"id", "")),
+			line = DialogueLine.new({
+				id = access.line_id(data.resource, data.get(&"id", "")),
 				type = DMConstants.TYPE_MUTATION,
 				next_id = data.next_id,
 				mutation = data.mutation,
-				extra_game_states = extra_game_states
+				extra_game_states = access.states
 			})
 
-	return null
+	if line != null:
+		line._access = access
+	return line
 
 
 # Create a response
-func create_response(data: Dictionary, extra_game_states: Array) -> DialogueResponse:
-	var resolved_data: DMResolvedLineData = await get_resolved_line_data(data, extra_game_states)
+func create_response(data: Dictionary, extra_game_states: Array, sandbox: DialogueSandbox = null) -> DialogueResponse:
+	return await _create_response(data.duplicate(), _create_access(data.get("resource"), extra_game_states, sandbox))
+
+
+func _create_response(data: Dictionary, access: DMDialogueAccess) -> DialogueResponse:
+	var resolved_data: DMResolvedLineData = await _get_resolved_line_data(data, access)
 	return DialogueResponse.new({
 		id = data.get(&"id", ""),
 		type = DMConstants.TYPE_RESPONSE,
 		next_id = data.next_id,
 		is_allowed = data.is_allowed,
 		condition_as_text = data.get(&"condition_as_text", ""),
-		character = await get_resolved_character(data, extra_game_states),
+		character = await _get_resolved_character(data, access),
 		character_replacements = data.get(&"character_replacements", [] as Array[Dictionary]),
 		text = resolved_data.text,
 		text_replacements = data.get(&"text_replacements", [] as Array[Dictionary]),
@@ -957,8 +1028,8 @@ func _load_autoloads() -> void:
 
 
 # Check if a condition is met
-func _check_condition(data: Dictionary, extra_game_states: Array) -> bool:
-	var result: Variant = await _resolve_condition_value(data, extra_game_states)
+func _check_condition(data: Dictionary, access: DMDialogueAccess) -> bool:
+	var result: Variant = await _resolve_condition_value(data, access)
 	if typeof(result) in [
 		TYPE_STRING, TYPE_STRING_NAME, \
 		TYPE_DICTIONARY, \
@@ -967,7 +1038,7 @@ func _check_condition(data: Dictionary, extra_game_states: Array) -> bool:
 		TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT64_ARRAY, \
 		TYPE_PACKED_STRING_ARRAY, \
 		TYPE_PACKED_VECTOR2_ARRAY, TYPE_PACKED_VECTOR3_ARRAY, TYPE_PACKED_VECTOR4_ARRAY]:
-			return not (result as String).is_empty()
+			return not result.is_empty()
 
 	if result is Node or result is Resource:
 		return is_instance_valid(result)
@@ -976,15 +1047,17 @@ func _check_condition(data: Dictionary, extra_game_states: Array) -> bool:
 
 
 # Resolve a condition's expression value
-func _resolve_condition_value(data: Dictionary, extra_game_states: Array) -> Variant:
+func _resolve_condition_value(data: Dictionary, access: DMDialogueAccess) -> Variant:
 	if data.get(&"condition", null) == null: return true
 	if data.condition.is_empty(): return true
+	if not data.condition.has("expression"):
+		return access.deny(&"expression", "condition")
 
-	return await _resolve(data.condition.expression.duplicate(true), extra_game_states)
+	return await _resolve(data.condition.expression.duplicate(true), access)
 
 
 # Check if a match value matches a case value
-func _check_case_value(match_value: Variant, data: Dictionary, extra_game_states: Array) -> bool:
+func _check_case_value(match_value: Variant, data: Dictionary, access: DMDialogueAccess) -> bool:
 	if data.get(&"condition", null) == null: return true
 	if data.condition.is_empty(): return true
 
@@ -1010,7 +1083,7 @@ func _check_case_value(match_value: Variant, data: Dictionary, extra_game_states
 			})
 			already_compared = true
 
-		var resolved_value: Variant = await _resolve(expression_to_check, extra_game_states)
+		var resolved_value: Variant = await _resolve(expression_to_check, access)
 		if already_compared:
 			if resolved_value:
 				return true
@@ -1041,12 +1114,23 @@ func start_mutation_batch() -> DMMutationBatch:
 	return DMMutationBatch.new()
 
 
+# Both labels use the line's original scope, including its imported names.
+func _mutate_inline(line: Variant, mutation: Dictionary, skip: bool) -> void:
+	var access: DMDialogueAccess = line._access if line is DialogueLine else null
+	if skip:
+		_run_mutation(mutation, line.extra_game_states, true, access)
+	else:
+		await _mutate(mutation, line.extra_game_states, true, access)
+
+
 # Make a change to game state or run a method.
-func _mutate(mutation: Dictionary, extra_game_states: Array, is_inline_mutation: bool = false) -> void:
+func _mutate(mutation: Dictionary, extra_game_states: Array, is_inline_mutation: bool = false, access: DMDialogueAccess = null) -> void:
+	if access == null:
+		access = _create_access(null, extra_game_states)
 	var pending: DMPendingMutation = DMPendingMutation.new()
 
 	# Not awaited because skipping the mutation needs to be able to stop waiting for it
-	_mutate_pending_mutation(pending, mutation, extra_game_states, is_inline_mutation)
+	_mutate_pending_mutation(pending, mutation, access, is_inline_mutation)
 
 	# Most mutations finish straight away so there is nothing to skip
 	if pending.is_finished: return
@@ -1058,18 +1142,30 @@ func _mutate(mutation: Dictionary, extra_game_states: Array, is_inline_mutation:
 
 
 # A helper method for [method _mutate]. Runs a mutation and then mark it as finished.
-func _mutate_pending_mutation(pending: DMPendingMutation, mutation: Dictionary, extra_game_states: Array, is_inline_mutation: bool) -> void:
-	await _run_mutation(mutation, extra_game_states, is_inline_mutation)
+func _mutate_pending_mutation(pending: DMPendingMutation, mutation: Dictionary, access: DMDialogueAccess, is_inline_mutation: bool) -> void:
+	await _run_mutation(mutation, access.states, is_inline_mutation, access)
 	pending.finish()
 
 
 # Make a change to game state or run a method
-func _run_mutation(mutation: Dictionary, extra_game_states: Array, is_inline_mutation: bool = false) -> void:
+func _run_mutation(mutation: Dictionary, extra_game_states: Array, is_inline_mutation: bool = false, access: DMDialogueAccess = null) -> void:
+	if access == null:
+		access = _create_access(null, extra_game_states)
+	access = access.fork()
+	if not mutation.has("expression") or mutation.expression.is_empty():
+		access.deny(&"expression", "mutation")
+		return
 	var expression: Array[Dictionary] = mutation.expression
 
 	# Handle built in mutations
 	if expression[0].type == DMConstants.TOKEN_FUNCTION and expression[0].function in [&"wait", &"Wait", &"debug", &"Debug"]:
-		var args: Array = await _resolve_each(expression[0].value, extra_game_states)
+		if access.sandbox != null and expression[0].function in [&"debug", &"Debug"]:
+			access.deny(&"method", "debug")
+			return
+		var before: int = access.denials
+		var args: Array = await _resolve_each(expression[0].value, access)
+		if access.denials != before or args.is_empty():
+			return
 		match expression[0].function:
 			&"wait", &"Wait":
 				mutated.emit(mutation.merged({ is_inline = is_inline_mutation }))
@@ -1081,7 +1177,7 @@ func _run_mutation(mutation: Dictionary, extra_game_states: Array, is_inline_mut
 				return
 
 			&"debug", &"Debug":
-				prints("Debug:", args)
+				prints("Debug:", access.stringify(args))
 				await Engine.get_main_loop().process_frame
 
 	# Or pass through to the resolver
@@ -1090,10 +1186,10 @@ func _run_mutation(mutation: Dictionary, extra_game_states: Array, is_inline_mut
 			mutated.emit(mutation.merged({ is_inline = is_inline_mutation }))
 
 		if mutation.get("is_blocking", true):
-			await _resolve(mutation.expression.duplicate(true), extra_game_states)
+			await _resolve(mutation.expression.duplicate(true), access)
 			return
 		else:
-			_resolve(mutation.expression.duplicate(true), extra_game_states)
+			_resolve(mutation.expression.duplicate(true), access)
 
 	# Wait one frame to give the dialogue handler a chance to yield
 	await Engine.get_main_loop().process_frame
@@ -1122,21 +1218,32 @@ func _mutation_contains_assignment(mutation: Array) -> bool:
 	return false
 
 
+func _resolve_destination(data: Dictionary, access: DMDialogueAccess) -> String:
+	var destination: Variant = await _resolve(data.next_id_expression.duplicate(true), access)
+	return str(destination) if destination is String or destination is StringName else DMConstants.ID_END_CONVERSATION
+
+
 # Replace an array of line IDs with their response prompts
-func _get_responses(ids: Array, resource: DialogueResource, id_trail: String, extra_game_states: Array) -> Array[DialogueResponse]:
+func _get_responses(ids: Array, resource: DialogueResource, id_trail: String, access: DMDialogueAccess) -> Array[DialogueResponse]:
+	access = access.for_resource(resource)
 	var responses: Array[DialogueResponse] = []
 	for id: String in ids:
 		var data: Dictionary = resource.lines.get(id).duplicate(true)
-		data.is_allowed = await _check_condition(data, extra_game_states)
-		var response: DialogueResponse = await create_response(data, extra_game_states)
-		response.next_id = _get_id_with_resource(resource, response.next_id) + id_trail
+		if data.has("next_id_expression"):
+			data.next_id = await _resolve_destination(data, access)
+		data.is_allowed = await _check_condition(data, access)
+		var response: DialogueResponse = await _create_response(data, access)
+		response.next_id = access.line_id(resource, response.next_id) + id_trail
 		responses.append(response)
 
 	return responses
 
 
 # Get a value on the current scene or game state
-func _get_state_value(property: String, extra_game_states: Array) -> Variant:
+func _get_state_value(property: String, access: DMDialogueAccess) -> Variant:
+	# Existing compiled resources can encode boolean literals as variables.
+	if property in ["true", "false"]:
+		return property == "true"
 	# Special case for static primitive calls
 	if property == "Color":
 		return Color()
@@ -1149,31 +1256,28 @@ func _get_state_value(property: String, extra_game_states: Array) -> Variant:
 	elif property == "Quaternion":
 		return Quaternion()
 
+	if access.sandbox != null:
+		return access.read(property)
+
 	var expression: Expression = Expression.new()
 	if expression.parse(property) != OK:
 		assert(false, DMConstants.translate(&"runtime.invalid_expression").format({ expression = property, error = expression.get_error_text() }))
 
 	# Warn about possible name collisions
-	_warn_about_state_name_collisions(property, extra_game_states)
+	_warn_about_state_name_collisions(property, access.states)
 
-	for state: Variant in _get_game_states(extra_game_states):
+	for state: Variant in _get_game_states(access.states):
 		if typeof(state) == TYPE_DICTIONARY:
 			if state.has(property):
+				if _is_internal_state(state, access) and not access.permits(state, property, &"property"):
+					return null
 				return state.get(property)
 		else:
-			var is_dotnet_constant: bool = false
-			if state.get_script() and state.get_script().resource_path.ends_with(".cs"):
-				is_dotnet_constant = _get_dotnet_dialogue_manager().ThingHasConstant(state, property)
-
-			# Only consult the access filter if this identifier is actually a member of this state.
-			if is_dotnet_constant or _thing_has_property(state, property, false):
-				var access_err: Variant = validate_member_access.call(state, StringName(property), &"property")
-				if access_err is String and access_err != "":
-					show_error_for_missing_state_value(access_err as String, extra_game_states)
-					return null
-
-			# Try for a C# constant first
-			if is_dotnet_constant:
+			# Check before Expression.execute, including dynamic properties, constants,
+			# signals and method references which have no property descriptor.
+			if not access.permits(state, property, &"property"):
+				return null
+			if _is_dotnet_thing(state) and _get_dotnet_dialogue_manager().ThingHasConstant(state, property):
 				return _get_dotnet_dialogue_manager().ResolveThingConstant(state, property)
 
 			# Otherwise just let Godot try and resolve it.
@@ -1182,16 +1286,16 @@ func _get_state_value(property: String, extra_game_states: Array) -> Variant:
 				return result
 
 	if include_singletons and Engine.has_singleton(property):
-		return Engine.get_singleton(property)
+		return Engine.get_singleton(property) if access.permits(null, property, &"property") else null
 
 	if include_classes:
 		for class_data: Dictionary in ProjectSettings.get_global_class_list():
 			if class_data.get(&"class") == property:
-				return load(class_data.path)
+				return load(class_data.path) if access.permits(null, property, &"property") else null
 
 	show_error_for_missing_state_value(
-		DMConstants.translate(&"runtime.property_not_found").format({ property = property, states = _get_state_shortcut_names(extra_game_states) }),
-		extra_game_states
+		DMConstants.translate(&"runtime.property_not_found").format({ property = property, states = _get_state_shortcut_names(access.states) }),
+		access.states
 	)
 	return null
 
@@ -1255,52 +1359,218 @@ func _warn_about_state_name_collisions(target_key: String, extra_game_states: Ar
 		push_warning(DMConstants.translate(&"runtime.top_level_states_share_name").format({ states = ", ".join(states_with_key), key = target_key }))
 
 
-# Set a value on the current scene or game state
-func _set_state_value(property: String, value: Variant, extra_game_states: Array) -> void:
-	for state: Variant in _get_game_states(extra_game_states):
+# Keep manager-owned state separate from the caller's dictionaries.
+func _is_internal_state(state: Dictionary, access: DMDialogueAccess) -> bool:
+	return is_same(state, _autoloads) or is_same(state, _registered_contexts) or is_same(state, access.internal)
+
+
+func _set_state_value(property: String, value: Variant, access: DMDialogueAccess) -> void:
+	if access.sandbox != null:
+		access.write(property, value)
+		return
+	for state: Variant in _get_game_states(access.states):
 		if typeof(state) == TYPE_DICTIONARY:
 			if state.has(property):
+				if _is_internal_state(state, access) or not access.permits(state, property, &"property_set"):
+					return
 				state[property] = value
 				return
 		elif _thing_has_property(state, property):
-			var access_err: Variant = validate_member_access.call(state, StringName(property), &"property_set")
-			if access_err is String and access_err != "":
-				show_error_for_missing_state_value(access_err as String, extra_game_states)
+			if not access.permits(state, property, &"property_set"):
 				return
 			_set_thing_property(state, property, value)
 			return
 
 	if property.to_snake_case() != property:
 		show_error_for_missing_state_value(
-			DMConstants.translate(&"runtime.property_not_found_missing_export").format({ property = property, states = _get_state_shortcut_names(extra_game_states) }),
-			extra_game_states
+			DMConstants.translate(&"runtime.property_not_found_missing_export").format({ property = property, states = _get_state_shortcut_names(access.states) }),
+			access.states
 		)
 	else:
 		show_error_for_missing_state_value(
-			DMConstants.translate(&"runtime.property_not_found").format({ property = property, states = _get_state_shortcut_names(extra_game_states) }),
-			extra_game_states
+			DMConstants.translate(&"runtime.property_not_found").format({ property = property, states = _get_state_shortcut_names(access.states) }),
+			access.states
 		)
 
 
 # Get the list of state shortcut names
 func _get_state_shortcut_names(extra_game_states: Array) -> String:
-	var states: Array = _get_game_states(extra_game_states)
-	states.erase(_autoloads)
-	states.remove_at(0)
-	return ", ".join(states.map(func(s: Variant) -> String: return "\"%s\"" % (s.name if "name" in s else s)))
+	var names: PackedStringArray = []
+	for state: Variant in _get_game_states(extra_game_states):
+		if state is Node:
+			names.append(state.name)
+		elif state is Object:
+			names.append(state.get_class())
+	return ", ".join(names)
 
 
 # Resolve an array of expressions.
-func _resolve_each(array: Array, extra_game_states: Array) -> Array:
+func _resolve_each(array: Array, access: DMDialogueAccess) -> Array:
 	var results: Array = []
+	var before: int = access.denials
 	for item: Array in array:
 		if not item[0].type in [DMConstants.TOKEN_BRACE_CLOSE, DMConstants.TOKEN_BRACKET_CLOSE, DMConstants.TOKEN_PARENS_CLOSE]:
-			results.append(await _resolve(item.duplicate(true), extra_game_states))
+			results.append(await _resolve(item.duplicate(true), access))
+			if access.denials != before:
+				break
 	return results
 
 
+# Resolve built-in functions before looking up a function in the current state.
+func _resolve_function(function_name: String, args: Array, access: DMDialogueAccess) -> Variant:
+	if not access.accepts_arguments(function_name, args):
+		return access.deny(&"arguments", function_name)
+	match function_name:
+		&"str":
+			return access.stringify(args[0]) if not args.is_empty() else ""
+		&"Vector2":
+			return Vector2(args[0], args[1])
+		&"Vector2i":
+			return Vector2i(args[0], args[1])
+		&"Vector3":
+			return Vector3(args[0], args[1], args[2])
+		&"Vector3i":
+			return Vector3i(args[0], args[1], args[2])
+		&"Vector4":
+			return Vector4(args[0], args[1], args[2], args[3])
+		&"Vector4i":
+			return Vector4i(args[0], args[1], args[2], args[3])
+		&"Quaternion":
+			return Quaternion(args[0], args[1], args[2], args[3])
+		&"Callable":
+			if access.sandbox != null:
+				return access.deny(&"method", function_name)
+			match args.size():
+				1:
+					if args[0] is Callable:
+						return args[0]
+				2:
+					if args[0] is Object and is_instance_valid(args[0]) and (args[1] is String or args[1] is StringName):
+						if access.permits(args[0], args[1], &"method"):
+							return Callable(args[0], args[1])
+			return Callable()
+		&"Color":
+			match args.size():
+				0:
+					return Color()
+				1:
+					return Color(args[0])
+				2:
+					return Color(args[0], args[1])
+				3:
+					return Color(args[0], args[1], args[2])
+				4:
+					return Color(args[0], args[1], args[2], args[3])
+		&"load", &"Load":
+			return access.load_value(args[0] if args.size() == 1 else null)
+		&"roll_dice", &"RollDice":
+			return _rng.randi_range(1, args[0])
+
+	if access.sandbox != null:
+		return await access.invoke(function_name, args)
+
+	_warn_about_state_name_collisions(function_name, access.states)
+	for state: Variant in _get_game_states(access.states):
+		if _thing_has_method(state, function_name, args):
+			return await _resolve_thing_method(state, function_name, args, access)
+
+	show_error_for_missing_state_value(DMConstants.translate(&"runtime.method_not_found").format({
+		method = function_name, states = _get_state_shortcut_names(access.states)
+	}), access.states)
+	return null
+
+
+# Both the first index and subsequent indices use the same lookup and lvalue rules.
+func _resolve_index(target: Dictionary, base: Variant, index: Variant, assignment: bool, access: DMDialogueAccess) -> void:
+	target.type = DMConstants.TOKEN_VALUE
+	target.value = null
+	if base == null:
+		return
+	if base is Dictionary:
+		if not access.valid_key(index):
+			return
+		if assignment:
+			target.type = "dictionary"
+			target.value = base
+			target.key = index
+		elif base.has(index):
+			target.value = base[index]
+		elif access.sandbox != null:
+			access.deny(&"index", "Dictionary")
+		else:
+			show_error_for_missing_state_value(DMConstants.translate(&"runtime.key_not_found").format({
+				key = access.stringify(index), dictionary = target.get("variable", "Dictionary")
+			}), access.states)
+	elif base is Array or typeof(base) >= TYPE_PACKED_BYTE_ARRAY:
+		if not index is int or index < 0 or index >= base.size():
+			if access.sandbox != null:
+				access.deny(&"index", "Array")
+			else:
+				show_error_for_missing_state_value(DMConstants.translate(&"runtime.array_index_out_of_bounds").format({
+					index = access.stringify(index), array = target.get("variable", "Array")
+				}), access.states)
+		elif assignment:
+			target.type = "array"
+			target.value = base
+			target.key = index
+		else:
+			target.value = base[index]
+	elif index is String or index is StringName:
+		if assignment:
+			target.type = "property"
+			target.value = base
+			target.key = index
+		else:
+			target.value = _resolve_thing_property(base, index, access, &"index")
+	else:
+		access.deny(&"index", type_string(typeof(base)))
+
+
+func _assign(lhs: Dictionary, operator: String, rhs: Variant, access: DMDialogueAccess) -> Variant:
+	var value: Variant = rhs
+	if lhs.type == &"variable" or (lhs.type == &"property" and access.is_namespace(lhs.value)):
+		var name: String = lhs.value if lhs.type == &"variable" else lhs.value.name + "." + lhs.key
+		if not access.can_write(name):
+			return null
+		if operator != "=":
+			var before: int = access.denials
+			var current: Variant = _get_state_value(name, access)
+			if access.denials != before:
+				return null
+			value = _apply_operation(operator, current, rhs)
+		_set_state_value(name, value, access)
+		return value
+
+	if not lhs.type in [&"property", &"dictionary", &"array"]:
+		if access.sandbox != null:
+			return access.deny(&"property_set", "")
+		show_error_for_missing_state_value(DMConstants.translate(&"runtime.left_hand_size_cannot_be_assigned_to"), access.states)
+		return null
+
+	var base: Variant = lhs.value
+	var key: Variant = lhs.key
+	if base == null or not access.permits(base, access.stringify(key), &"property_set"):
+		return null
+	if base is Dictionary or base is Array or lhs.type == &"array":
+		if operator != "=":
+			value = _apply_operation(operator, base.get(key) if base is Dictionary else base[key], rhs)
+		access.write_index(base, key, value)
+	elif base is Object and is_instance_valid(base):
+		if operator != "=":
+			if not access.permits(base, key, &"property"):
+				return null
+			value = _apply_operation(operator, _get_thing_property(base, key), rhs)
+		_set_thing_property(base, key, value)
+	return value
+
+
 # Collapse any expressions
-func _resolve(tokens: Array, extra_game_states: Array) -> Variant:
+func _resolve(tokens: Array, access: DMDialogueAccess) -> Variant:
+	if tokens.is_empty():
+		return access.deny(&"expression", "empty")
+	if access.sandbox != null and tokens.size() >= 1000:
+		return access.deny(&"limit", "expression")
+	var before: int = access.denials
 	# Short-circuit evaluation for and/or
 	var has_assignment: bool = false
 	var last_and_or_index: int = -1
@@ -1315,14 +1585,18 @@ func _resolve(tokens: Array, extra_game_states: Array) -> Variant:
 		var operator: String = tokens[last_and_or_index].value
 		var right_tokens: Array = tokens.slice(last_and_or_index + 1)
 
-		var left_value: Variant = await _resolve(left_tokens, extra_game_states)
+		var left_value: Variant = await _resolve(left_tokens, access)
+		if access.denials != before:
+			return null
 
 		if operator == "and" and not left_value:
 			return false
 		if operator == "or" and left_value:
 			return true
 
-		var right_value: Variant = await _resolve(right_tokens, extra_game_states)
+		var right_value: Variant = await _resolve(right_tokens, access)
+		if access.denials != before:
+			return null
 		return _apply_operation(operator, left_value, right_value)
 
 	var i: int = 0
@@ -1332,7 +1606,9 @@ func _resolve(tokens: Array, extra_game_states: Array) -> Variant:
 	for token: Dictionary in tokens:
 		if token.type == DMConstants.TOKEN_GROUP:
 			token.type = DMConstants.TOKEN_VALUE
-			token.value = await _resolve(token.value, extra_game_states)
+			token.value = await _resolve(token.value, access)
+			if access.denials != before:
+				return null
 
 	# Then variables/methods
 	i = 0
@@ -1353,253 +1629,62 @@ func _resolve(tokens: Array, extra_game_states: Array) -> Variant:
 				token.type = DMConstants.TOKEN_DOT
 
 		elif token.type == DMConstants.TOKEN_FUNCTION:
-			var function_name: String = token.function
-			var args: Array = await _resolve_each(token.value, extra_game_states)
-			if tokens[i - 1].type == DMConstants.TOKEN_DOT:
-				# If we are calling a deeper function then we need to collapse the
-				# value into the thing we are calling the function on
+			var args: Array = await _resolve_each(token.value, access)
+			if access.denials != before:
+				return null
+			if i >= 2 and tokens[i - 1].type == DMConstants.TOKEN_DOT:
 				var caller: Dictionary = tokens[i - 2]
-				if DMBuiltins.is_supported(caller.value):
-					caller.type = DMConstants.TOKEN_VALUE
-					caller.value = await DMBuiltins.resolve_method(caller.value, function_name, args)
-					tokens.remove_at(i)
-					tokens.remove_at(i - 1)
-					i -= 2
-				elif _thing_has_method(caller.value, function_name, args):
-					caller.type = DMConstants.TOKEN_VALUE
-					caller.value = await _resolve_thing_method(caller.value, function_name, args)
-					tokens.remove_at(i)
-					tokens.remove_at(i - 1)
-					i -= 2
-				else:
-					show_error_for_missing_state_value(
-						DMConstants.translate(&"runtime.method_not_callable").format({ method = function_name, object = str(caller.value) }),
-						extra_game_states
-					)
+				caller.type = DMConstants.TOKEN_VALUE
+				caller.value = await _resolve_thing_method(caller.value, token.function, args, access)
+				tokens.remove_at(i)
+				tokens.remove_at(i - 1)
+				i -= 2
 			else:
-				var found: bool = false
-				match function_name:
-					&"str":
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = str(args[0])
-						found = true
-					&"Vector2":
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = Vector2(args[0], args[1])
-						found = true
-					&"Vector2i":
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = Vector2i(args[0], args[1])
-						found = true
-					&"Vector3":
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = Vector3(args[0], args[1], args[2])
-						found = true
-					&"Vector3i":
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = Vector3i(args[0], args[1], args[2])
-						found = true
-					&"Vector4":
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = Vector4(args[0], args[1], args[2], args[3])
-						found = true
-					&"Vector4i":
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = Vector4i(args[0], args[1], args[2], args[3])
-						found = true
-					&"Quaternion":
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = Quaternion(args[0], args[1], args[2], args[3])
-						found = true
-					&"Callable":
-						token.type = DMConstants.TOKEN_VALUE
-						match args.size():
-							0:
-								token.value = Callable()
-							1:
-								token.value = Callable(args[0])
-							2:
-								# Building a Callable to a method is method access by another name so it goes through the filter (otherwise
-								# something like `Callable(thing, "denied").call()` would sidestep it entirely.
-								var access_err: Variant = ""
-								if is_instance_valid(args[0]) and (args[1] is String or args[1] is StringName):
-									access_err = validate_member_access.call(args[0], StringName(args[1]), &"method")
-								if access_err is String and access_err != "":
-									show_error_for_missing_state_value(access_err as String, extra_game_states)
-									token.value = Callable()
-								else:
-									token.value = Callable(args[0], args[1])
-						found = true
-					&"Color":
-						token.type = DMConstants.TOKEN_VALUE
-						match args.size():
-							0:
-								token.value = Color()
-							1:
-								token.value = Color(args[0])
-							2:
-								token.value = Color(args[0], args[1])
-							3:
-								token.value = Color(args[0], args[1], args[2])
-							4:
-								token.value = Color(args[0], args[1], args[2], args[3])
-						found = true
-					&"load", &"Load" when load_from_within_dialogue.is_valid():
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = load_from_within_dialogue.call(args[0])
-						found = true
-					&"roll_dice", &"RollDice":
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = _rng.randi_range(1, args[0])
-						found = true
-					_:
-						# Check for top level name conflicts
-						_warn_about_state_name_collisions(function_name, extra_game_states)
+				token.type = DMConstants.TOKEN_VALUE
+				token.value = await _resolve_function(token.function, args, access)
 
-						for state: Variant in _get_game_states(extra_game_states):
-							if _thing_has_method(state, function_name, args):
-								token.type = DMConstants.TOKEN_VALUE
-								token.value = await _resolve_thing_method(state, function_name, args)
-								found = true
-								break
-
-				show_error_for_missing_state_value(DMConstants.translate(&"runtime.method_not_found").format({
-					method = args[0] if function_name in ["call", "call_deferred"] else function_name,
-					states = _get_state_shortcut_names(extra_game_states)
-				}), extra_game_states, not found)
-
-		elif token.type == DMConstants.TOKEN_DICTIONARY_REFERENCE:
-			var value: Variant
-			var was_denied: bool = false
-			if i > 0 and tokens[i - 1].type == DMConstants.TOKEN_DOT:
-				# If we are deep referencing then we need to get the parent object.
-				# `parent.value` is the actual object and `token.variable` is the name of
-				# the property within it.
-				var parent_value: Variant = tokens[i - 2].value
-				# Only treat `parent[key]` as member access when `parent` is not a Dictionary
-				# AND `key` is a String/StringName (not an int index).
-				var access_err: Variant = null
-				if typeof(parent_value) != TYPE_DICTIONARY \
-						and (token.variable is String or token.variable is StringName):
-					access_err = validate_member_access.call(parent_value, StringName(token.variable), &"index")
-				if access_err is String and access_err != "":
-					show_error_for_missing_state_value(access_err as String, extra_game_states)
-					was_denied = true
-					value = null
-				else:
-					value = parent_value[token.variable]
-				# Clean up the previous tokens
-				token.erase("variable")
+		elif token.type in [DMConstants.TOKEN_DICTIONARY_REFERENCE, DMConstants.TOKEN_DICTIONARY_NESTED_REFERENCE]:
+			var base: Variant
+			var target: Dictionary = token
+			if token.type == DMConstants.TOKEN_DICTIONARY_NESTED_REFERENCE:
+				target = tokens[i - 1]
+				base = target.value
+				tokens.remove_at(i)
+				i -= 1
+			elif i >= 2 and tokens[i - 1].type == DMConstants.TOKEN_DOT:
+				base = _resolve_thing_property(tokens[i - 2].value, token.variable, access, &"index")
 				tokens.remove_at(i - 1)
 				tokens.remove_at(i - 2)
 				i -= 2
 			else:
-				# Otherwise we can just get this variable as a normal state reference
-				value = _get_state_value(token.variable, extra_game_states)
-
-			var index: Variant = await _resolve(token.value, extra_game_states)
-			if was_denied:
-				# Access to the parent was denied so collapse to null.
-				token.type = DMConstants.TOKEN_VALUE
-				token.value = null
-			elif typeof(value) == TYPE_DICTIONARY:
-				if tokens.size() > i + 1 and tokens[i + 1].type == DMConstants.TOKEN_ASSIGNMENT:
-					# If the next token is an assignment then we need to leave this as a reference
-					# so that it can be resolved once everything ahead of it has been resolved
-					token.type = "dictionary"
-					token.value = value
-					token.key = index
-				else:
-					if value.has(index):
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = value[index]
-					else:
-						show_error_for_missing_state_value(
-							DMConstants.translate(&"runtime.key_not_found").format({ key = str(index), dictionary = token.variable }),
-							extra_game_states
-						)
-			elif typeof(value) in [TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT64_ARRAY, TYPE_PACKED_BYTE_ARRAY, TYPE_PACKED_COLOR_ARRAY, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT64_ARRAY]:
-				if tokens.size() > i + 1 and tokens[i + 1].type == DMConstants.TOKEN_ASSIGNMENT:
-					# If the next token is an assignment then we need to leave this as a reference
-					# so that it can be resolved once everything ahead of it has been resolved
-					token.type = "array"
-					token.value = value
-					token.key = index
-				else:
-					if index >= 0 and index < value.size():
-						token.type = DMConstants.TOKEN_VALUE
-						token.value = value[index]
-					else:
-						show_error_for_missing_state_value(
-							DMConstants.translate(&"runtime.array_index_out_of_bounds").format({ index = index, array = token.variable }),
-							extra_game_states
-						)
-
-		elif token.type == DMConstants.TOKEN_DICTIONARY_NESTED_REFERENCE:
-			var dictionary: Dictionary = tokens[i - 1]
-			var index: Variant = await _resolve(token.value, extra_game_states)
-			var value: Variant = dictionary.value
-			if typeof(value) == TYPE_DICTIONARY:
-				if tokens.size() > i + 1 and tokens[i + 1].type == DMConstants.TOKEN_ASSIGNMENT:
-					# If the next token is an assignment then we need to leave this as a reference
-					# so that it can be resolved once everything ahead of it has been resolved
-					dictionary.type = "dictionary"
-					dictionary.key = index
-					dictionary.value = value
-					tokens.remove_at(i)
-					i -= 1
-				else:
-					if dictionary.value.has(index):
-						dictionary.value = value.get(index)
-						tokens.remove_at(i)
-						i -= 1
-					else:
-						show_error_for_missing_state_value(
-							DMConstants.translate(&"runtime.key_not_found").format({ key = str(index), dictionary = value }),
-							extra_game_states
-						)
-			elif typeof(value) == TYPE_ARRAY:
-				if tokens.size() > i + 1 and tokens[i + 1].type == DMConstants.TOKEN_ASSIGNMENT:
-					# If the next token is an assignment then we need to leave this as a reference
-					# so that it can be resolved once everything ahead of it has been resolved
-					dictionary.type = "array"
-					dictionary.value = value
-					dictionary.key = index
-					tokens.remove_at(i)
-					i -= 1
-				else:
-					if index >= 0 and index < value.size():
-						dictionary.value = value[index]
-						tokens.remove_at(i)
-						i -= 1
-					else:
-						show_error_for_missing_state_value(
-							DMConstants.translate(&"runtime.array_index_out_of_bounds").format({ index = index, array = value }),
-							extra_game_states
-						)
-			elif (index is String or index is StringName) and is_instance_valid(value):
-				var access_err: Variant = validate_member_access.call(value, StringName(index), &"index")
-				if access_err is String and access_err != "":
-					show_error_for_missing_state_value(access_err as String, extra_game_states)
-					dictionary.value = null
-				else:
-					dictionary.value = value.get(index)
-				tokens.remove_at(i)
-				i -= 1
+				base = _get_state_value(token.variable, access)
+			if access.denials != before:
+				return null
+			var index: Variant = await _resolve(token.value, access)
+			if access.denials != before:
+				return null
+			var assignment: bool = i + 1 < tokens.size() and tokens[i + 1].type == DMConstants.TOKEN_ASSIGNMENT
+			_resolve_index(target, base, index, assignment, access)
 
 		elif token.type == DMConstants.TOKEN_ARRAY:
 			token.type = DMConstants.TOKEN_VALUE
-			token.value = await _resolve_each(token.value, extra_game_states)
+			token.value = await _resolve_each(token.value, access)
 
 		elif token.type == DMConstants.TOKEN_DICTIONARY:
 			token.type = DMConstants.TOKEN_VALUE
 			var dictionary: Dictionary = {}
 			for key: Variant in token.value.keys():
-				var resolved_key: Variant = await _resolve([key], extra_game_states)
+				var resolved_key: Variant = await _resolve([key], access)
+				if access.denials != before:
+					return null
+				if not access.valid_key(resolved_key):
+					return null
 				var preresolved_value: Variant = token.value.get(key)
 				if typeof(preresolved_value) != TYPE_ARRAY:
 					preresolved_value = [preresolved_value]
-				var resolved_value: Variant = await _resolve(preresolved_value, extra_game_states)
+				var resolved_value: Variant = await _resolve(preresolved_value, access)
+				if access.denials != before:
+					return null
 				dictionary[resolved_key] = resolved_value
 			token.value = dictionary
 
@@ -1607,25 +1692,14 @@ func _resolve(tokens: Array, extra_game_states: Array) -> Variant:
 			if str(token.value) == "null":
 				token.type = DMConstants.TOKEN_VALUE
 				token.value = null
-			elif str(token.value) == "self" and extra_game_states.size() > 0 and typeof(extra_game_states[0]) == TYPE_DICTIONARY and extra_game_states[0].has("self"):
-				token.type = DMConstants.TOKEN_VALUE
-				token.value = extra_game_states[0].self
-			elif tokens[i - 1].type == DMConstants.TOKEN_DOT:
+			elif i >= 2 and tokens[i - 1].type == DMConstants.TOKEN_DOT:
 				var caller: Dictionary = tokens[i - 2]
-				var property: Variant = token.value
-				if tokens.size() > i + 1 and tokens[i + 1].type == DMConstants.TOKEN_ASSIGNMENT:
-					# If the next token is an assignment then we need to leave this as a reference
-					# so that it can be resolved once everything ahead of it has been resolved
+				if i + 1 < tokens.size() and tokens[i + 1].type == DMConstants.TOKEN_ASSIGNMENT:
 					caller.type = "property"
-					caller.property = property
+					caller.key = token.value
 				else:
-					# If we are requesting a deeper property then we need to collapse the
-					# value into the thing we are referencing from
 					caller.type = DMConstants.TOKEN_VALUE
-					if DMBuiltins.is_supported(caller.value):
-						caller.value = DMBuiltins.resolve_property(caller.value, property)
-					else:
-						caller.value = _resolve_thing_property(caller.value, property)
+					caller.value = _resolve_thing_property(caller.value, token.value, access)
 				tokens.remove_at(i)
 				tokens.remove_at(i - 1)
 				i -= 2
@@ -1634,13 +1708,16 @@ func _resolve(tokens: Array, extra_game_states: Array) -> Variant:
 				# it until everything after it has been resolved
 				token.type = "variable"
 			else:
-				if token.type == DMConstants.TOKEN_NUMBER:
-					token.type = DMConstants.TOKEN_VALUE
-					token.value = token.value
-				else:
-					token.type = DMConstants.TOKEN_VALUE
-					token.value = _get_state_value(str(token.value), extra_game_states)
+				if token.type == DMConstants.TOKEN_VARIABLE:
+					token.value = _get_state_value(str(token.value), access)
+				token.type = DMConstants.TOKEN_VALUE
 
+		if access.denials != before:
+			return null
+		# A namespace is an intermediate name, never a value in its own right.
+		if tokens[i].type == DMConstants.TOKEN_VALUE and access.is_namespace(tokens[i].value):
+			if i + 1 >= tokens.size() or not tokens[i + 1].type in [DMConstants.TOKEN_DOT, DMConstants.TOKEN_NULL_COALESCE, DMConstants.TOKEN_DICTIONARY_NESTED_REFERENCE]:
+				return access.deny(&"value", tokens[i].value.name)
 		i += 1
 
 	# Then multiply and divide
@@ -1734,44 +1811,10 @@ func _resolve(tokens: Array, extra_game_states: Array) -> Variant:
 		limit += 1
 		var token: Dictionary = tokens[i]
 		if token.type == DMConstants.TOKEN_ASSIGNMENT:
-			var lhs: Dictionary = tokens[i - 1]
-			var value: Variant
-
-			match lhs.type:
-				&"variable":
-					value = _apply_operation(token.value, _get_state_value(lhs.value, extra_game_states), tokens[i + 1].value)
-					_set_state_value(lhs.value, value, extra_game_states)
-				&"property":
-					var access_err: Variant = validate_member_access.call(lhs.value, StringName(lhs.property), &"property_set")
-					if access_err is String and access_err != "":
-						show_error_for_missing_state_value(access_err as String, extra_game_states)
-						value = null
-					else:
-						if typeof(lhs.value) == TYPE_DICTIONARY:
-							value = _apply_operation(token.value, lhs.value.get(lhs.property), tokens[i + 1].value)
-							lhs.value[lhs.property] = value
-						else:
-							value = _apply_operation(token.value, _get_thing_property(lhs.value, lhs.property), tokens[i + 1].value)
-							_set_thing_property(lhs.value, lhs.property, value)
-				&"dictionary":
-					value = _apply_operation(token.value, lhs.value.get(lhs.key, null), tokens[i + 1].value)
-					lhs.value[lhs.key] = value
-				&"array":
-					show_error_for_missing_state_value(
-						DMConstants.translate(&"runtime.array_index_out_of_bounds").format({ index = lhs.key, array = lhs.value }),
-						extra_game_states,
-						lhs.key >= lhs.value.size()
-					)
-					value = _apply_operation(token.value, lhs.value[lhs.key], tokens[i + 1].value)
-					lhs.value[lhs.key] = value
-				_:
-					show_error_for_missing_state_value(
-						DMConstants.translate(&"runtime.left_hand_size_cannot_be_assigned_to"),
-						extra_game_states
-					)
-
+			token.value = _assign(tokens[i - 1], token.value, tokens[i + 1].value, access)
+			if access.denials != before:
+				return null
 			token.type = DMConstants.TOKEN_VALUE
-			token.value = value
 			tokens.remove_at(i + 1)
 			tokens.remove_at(i - 1)
 			i -= 1
@@ -1876,19 +1919,14 @@ func _is_valid(line: DialogueLine) -> bool:
 
 # Check that a thing has a given method.
 func _thing_has_method(thing: Variant, method: String, args: Array) -> bool:
-	if not is_instance_valid(thing):
-		return false
-
-	if DMBuiltins.is_supported(thing, method):
-		return thing != _autoloads
-	elif typeof(thing) == TYPE_DICTIONARY:
+	if not thing is Object or not is_instance_valid(thing):
 		return false
 
 	if method in [&"call", &"call_deferred"]:
-		return thing.has_method(args[0])
+		return not args.is_empty() and (args[0] is String or args[0] is StringName) and thing.has_method(args[0])
 
 	if method == &"emit_signal":
-		return thing.has_signal(args[0])
+		return not args.is_empty() and (args[0] is String or args[0] is StringName) and thing.has_signal(args[0])
 
 	if thing.has_method(method):
 		return true
@@ -1962,17 +2000,27 @@ func _get_method_info_key(method: String, args: Array) -> String:
 	))]
 
 
-func _resolve_thing_method(thing: Variant, method: String, args: Array) -> Variant:
-	if is_instance_valid(thing):
-		var access_err: Variant = validate_member_access.call(thing, StringName(method), &"method")
-		if access_err is String and access_err != "":
-			show_error_for_missing_state_value(access_err as String, [])
-			return null
+func _resolve_thing_method(thing: Variant, method: String, args: Array, access: DMDialogueAccess) -> Variant:
+	if thing == null:
+		return null
+	if access.is_namespace(thing):
+		return await access.invoke(thing.name + "." + method, args)
+	if not access.permits(thing, method, &"method", args):
+		return null
 
 	if DMBuiltins.is_supported(thing):
+		if thing is Callable and method in ["call", "callv", "call_deferred"] and not thing.is_valid():
+			return null
 		var result: Variant = await DMBuiltins.resolve_method(thing, method, args)
-		if not DMBuiltins.has_resolve_method_failed():
-			return result
+		if DMBuiltins.has_resolve_method_failed():
+			return access.deny(&"method", method)
+		return result
+
+	if not _thing_has_method(thing, method, args):
+		show_error_for_missing_state_value(DMConstants.translate(&"runtime.method_not_callable").format({
+			method = method, object = type_string(typeof(thing))
+		}), access.states)
+		return null
 
 	if thing.has_method(method):
 		# Try to convert any literals to the right type
@@ -2005,7 +2053,8 @@ func _resolve_thing_method(thing: Variant, method: String, args: Array) -> Varia
 		if method_info.has("dotnet"):
 			return await callv_dotnet(thing, method, args)
 		else:
-			return await thing.callv(method, args)
+			var result: Variant = await thing.callv(method, args)
+			return access.visible_members(thing, method, result)
 
 	# If we get here then it's probably a C# method with a Task return type
 	if thing is Script:
@@ -2028,16 +2077,20 @@ func callv_dotnet(thing: Variant, method: String, args: Array) -> Variant:
 	return null
 
 
-func _resolve_thing_property(thing: Object, property: String) -> Variant:
+func _resolve_thing_property(thing: Variant, property: String, access: DMDialogueAccess, kind: StringName = &"property") -> Variant:
 	if thing == null:
-		return false
-
-	var access_err: Variant = validate_member_access.call(thing, StringName(property), &"property")
-	if access_err is String and access_err != "":
-		show_error_for_missing_state_value(access_err as String, [])
 		return null
-
-	return _get_thing_property(thing, property)
+	if access.is_namespace(thing):
+		return access.read(thing.name + "." + property)
+	if thing is Dictionary:
+		return DMBuiltins.resolve_property(thing, property)
+	if not access.permits(thing, property, kind):
+		return null
+	if DMBuiltins.is_supported(thing):
+		return DMBuiltins.resolve_property(thing, property)
+	if thing is Object and is_instance_valid(thing):
+		return _get_thing_property(thing, property)
+	return null
 
 
 # Get a property value from a thing. C# things (including classes referenced by name) may have constants or static members
@@ -2068,11 +2121,3 @@ func _is_dotnet_thing(thing: Variant) -> bool:
 	elif is_instance_valid(thing) and thing.get_script() != null:
 		return thing.get_script().resource_path.ends_with(".cs")
 	return false
-
-
-func _get_resource_uid(resource: DialogueResource) -> String:
-	return ResourceUID.path_to_uid(resource.resource_path).replace("uid://", "")
-
-
-func _get_id_with_resource(resource: DialogueResource, id: String) -> String:
-	return id if "@" in id else "%s@%s" % [_get_resource_uid(resource), id]

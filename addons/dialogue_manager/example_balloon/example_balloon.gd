@@ -25,6 +25,7 @@ class_name DialogueManagerExampleBalloon extends CanvasLayer
 
 ## Temporary game states
 var temporary_game_states: Array = []
+var _sandbox: DialogueSandbox
 
 ## See if we are waiting for the player
 var is_waiting_for_input: bool = false
@@ -99,7 +100,7 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	if is_instance_valid(dialogue_line):
-		progress.visible = not dialogue_label.is_typing and dialogue_line.responses.size() == 0 and not dialogue_line.has_tag("voice")
+		progress.visible = not dialogue_label.is_typing and dialogue_line.responses.size() == 0 and not audio_stream_player.playing
 
 
 func _unhandled_input(_event: InputEvent) -> void:
@@ -119,14 +120,15 @@ func _notification(what: int) -> void:
 
 
 ## Start some dialogue
-func start(with_dialogue_resource: DialogueResource = null, cue: String = "", extra_game_states: Array = []) -> void:
+func start(with_dialogue_resource: DialogueResource = null, cue: String = "", extra_game_states: Array = [], sandbox: DialogueSandbox = null) -> void:
 	temporary_game_states = [self] + extra_game_states
 	is_waiting_for_input = false
 	if is_instance_valid(with_dialogue_resource):
 		dialogue_resource = with_dialogue_resource
 	if not cue.is_empty():
 		start_from_cue = cue
-	dialogue_line = await dialogue_resource.get_next_dialogue_line(start_from_cue, temporary_game_states)
+	_sandbox = sandbox
+	await next(start_from_cue)
 	show()
 
 
@@ -140,7 +142,7 @@ func apply_dialogue_line() -> void:
 	balloon.grab_focus()
 
 	character_label.visible = not dialogue_line.character.is_empty()
-	character_label.text = tr(dialogue_line.character, "dialogue")
+	character_label.text = dialogue_line.format_bbcode(tr(dialogue_line.character, "dialogue"))
 
 	dialogue_label.hide()
 	dialogue_label.dialogue_line = dialogue_line
@@ -158,8 +160,9 @@ func apply_dialogue_line() -> void:
 		await dialogue_label.finished_typing
 
 	# Wait for next line
-	if dialogue_line.has_tag("voice"):
-		audio_stream_player.stream = load(dialogue_line.get_tag_value("voice"))
+	var voice: AudioStream = dialogue_line.get_tag_resource("voice") as AudioStream
+	if voice != null:
+		audio_stream_player.stream = voice
 		audio_stream_player.play()
 		await audio_stream_player.finished
 		next(dialogue_line.next_id)
@@ -179,7 +182,7 @@ func apply_dialogue_line() -> void:
 
 ## Go to the next line
 func next(next_id: String) -> void:
-	dialogue_line = await dialogue_resource.get_next_dialogue_line(next_id, temporary_game_states)
+	dialogue_line = await dialogue_resource.get_next_dialogue_line(next_id, temporary_game_states, DMConstants.MutationBehaviour.Wait, _sandbox)
 
 
 #region Signals

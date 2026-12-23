@@ -3,12 +3,19 @@ class_name DMCompiler extends RefCounted
 
 
 ## Compile a dialogue script.
-static func compile_string(text: String, path: String) -> DMCompilerResult:
+static func compile_string(text: String, path: String, sandbox: DialogueSandbox = null) -> DMCompilerResult:
+	var access: DMDialogueAccess = DMDialogueAccess.new(sandbox) if sandbox != null else null
+	return _compile_string(text, path, access)
+
+
+static func _compile_string(text: String, path: String, access: DMDialogueAccess) -> DMCompilerResult:
 	var compilation: DMCompilation = DMCompilation.new()
+	compilation.access = access
 	compilation.compile(text, path)
 
 	var result: DMCompilerResult = DMCompilerResult.new()
 	result.imported_paths = compilation.imported_paths
+	result.imports = compilation.imports
 	result.using_states = compilation.using_states
 	result.character_names = compilation.character_names
 	result.cues = compilation.cues

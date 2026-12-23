@@ -44,6 +44,7 @@ var dialogue_line: Variant:
 	set(value):
 		if value != dialogue_line:
 			dialogue_line = value
+			_is_awaiting_mutation = false
 			_update_text()
 	get:
 		return dialogue_line
@@ -92,7 +93,7 @@ func _process(delta: float) -> void:
 ## to do something more interesting in your subclass.
 func _update_text() -> void:
 	if is_instance_valid(dialogue_line):
-		text = dialogue_line.text
+		text = dialogue_line.format_bbcode(dialogue_line.text) if dialogue_line is DialogueLine else dialogue_line.text
 	else:
 		text = ""
 
@@ -178,19 +179,17 @@ func _mutate_remaining_mutations() -> void:
 
 # Run any mutations at the current typing position
 func _mutate_inline_mutations(index: int) -> void:
-	for inline_mutation: Array in dialogue_line.inline_mutations:
+	var line: Variant = dialogue_line
+	for inline_mutation: Array in line.inline_mutations:
 		# inline mutations are an array of arrays in the form of [character index, resolvable function]
 		if inline_mutation[0] > index:
 			return
 		if inline_mutation[0] == index and not _already_mutated_indices.has(index):
-			if _is_skipping_mutations:
-				# Not awaited, so there is nothing for skip_mutations() to stop waiting for
-				Engine.get_singleton("DialogueManager")._run_mutation(inline_mutation[1], dialogue_line.extra_game_states, true)
-			else:
-				_is_awaiting_mutation = true
-				# The DialogueManager can't be referenced directly here so we need to get it by its path
-				await Engine.get_singleton("DialogueManager")._mutate(inline_mutation[1], dialogue_line.extra_game_states, true)
-				_is_awaiting_mutation = false
+			var skip: bool = _is_skipping_mutations
+			if not skip: _is_awaiting_mutation = true
+			await Engine.get_singleton("DialogueManager")._mutate_inline(line, inline_mutation[1], skip)
+			if dialogue_line != line: return
+			if not skip: _is_awaiting_mutation = false
 
 	_already_mutated_indices.append(index)
 

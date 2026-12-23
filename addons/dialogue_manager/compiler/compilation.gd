@@ -10,6 +10,8 @@ var file_path: String
 
 ## A list of file paths that were imported by this file.
 var imported_paths: PackedStringArray = []
+## Import aliases whose targets are resolved when a jump is taken.
+var imports: Dictionary = {}
 ## A list of state names from "using" clauses.
 var using_states: PackedStringArray = []
 ## A map of cues in this file.
@@ -32,6 +34,8 @@ var data: Dictionary = {}
 
 
 var processor: DMDialogueProcessor = null
+var access: DMDialogueAccess
+var _static_ids: Dictionary = {}
 
 
 #endregion
@@ -64,10 +68,15 @@ func compile(text: String, path: String = ".") -> Error:
 
 	text += "\n=> END"
 
-	# Remove any known static IDs for this file
-	for key: String in DMCache.known_static_ids.keys():
-		if DMCache.known_static_ids.get(key) == file_path:
-			DMCache.known_static_ids.erase(key)
+	# An untrusted compilation cannot mutate the editor's shared cache or
+	# invoke the project's custom preprocessor.
+	if access != null and access.sandbox != null:
+		processor = DMDialogueProcessor.new()
+	else:
+		_static_ids = DMCache.known_static_ids
+		for key: String in _static_ids.keys():
+			if _static_ids.get(key) == file_path:
+				_static_ids.erase(key)
 
 	find_imported_cues(text, file_path)
 	parse_line_tree(build_line_tree(text.split("\n")))
@@ -104,13 +113,25 @@ func find_imported_cues(text: String, path: String) -> void:
 
 		# If a UID is given then convert it to a path
 		var import_data_path: String = import_data.path
-		if import_data_path.begins_with("uid://"):
+		if access == null and import_data_path.begins_with("uid://"):
 			import_data_path = ResourceUID.get_id_path(ResourceUID.text_to_id(import_data_path))
 
 		if known_imports.has(import_data.path):
 			add_error(id, 0, DMConstants.ERR_FILE_ALREADY_IMPORTED)
 		elif known_imports.values().has(import_data.prefix):
 			add_error(id, 0, DMConstants.ERR_DUPLICATE_IMPORT_NAME)
+		elif access != null:
+			known_imports[import_data.path] = import_data.prefix
+			# Keep an unresolved import as content. A sandboxed compilation never
+			# looks up a dependency, even if the compiling host could access it.
+			var dependency: DialogueResource
+			if access.sandbox == null:
+				dependency = access.import_dialogue(import_data.path)
+			if dependency == null or access.uid_of(dependency).is_empty():
+				imports[import_data.prefix] = import_data.path
+				imported_paths.append(import_data.path)
+			else:
+				_add_import(import_data, access.uid_of(dependency), dependency.cues)
 		else:
 			# Get cues from other file and map them to the known list of cues.
 			var cached_file_data: Dictionary = DMCache.get_file_data(import_data_path)
@@ -137,16 +158,16 @@ func find_imported_cues(text: String, path: String) -> void:
 			if not uid.begins_with("uid://"): # not imported yet, no uid exists
 				add_error(id, 0, DMConstants.ERR_ERRORS_IN_IMPORTED_FILE)
 				continue
-			uid = uid.replace("uid://", "")
-			for cue_key: String in external_cues:
-				# Ignore any cues that are already a reference
-				if "/" in cue_key: continue
-				# Create "alias/cue" to "uid@id" mappig
-				var cue_reference: String = "%s/%s" % [import_data.prefix, cue_key]
-				cues[cue_reference] = "%s@%s" % [uid, external_cues.get(cue_key)]
-
-			imported_paths.append(import_data.path)
+			_add_import(import_data, uid.trim_prefix("uid://"), external_cues)
 			known_imports[import_data.path] = import_data.prefix
+
+
+func _add_import(import_data: Dictionary, uid: String, external_cues: Dictionary) -> void:
+	for cue_key: String in external_cues:
+		if "/" in cue_key: continue
+		var cue_reference: String = "%s/%s" % [import_data.prefix, cue_key]
+		cues[cue_reference] = "%s@%s" % [uid, external_cues.get(cue_key)]
+	imported_paths.append(import_data.path)
 
 
 ## Build a tree of parent/child relationships
@@ -173,7 +194,8 @@ func build_line_tree(raw_lines: PackedStringArray) -> DMTreeLine:
 			var using_match: RegExMatch = regex.USING_REGEX.search(line_without_indent)
 			if "state" in using_match.names:
 				var using_state: String = using_match.strings[using_match.names.state].strip_edges()
-				if not using_state in autoload_names:
+				var deferred: bool = access != null and access.sandbox != null
+				if (deferred and not using_state.is_valid_unicode_identifier()) or (not deferred and not using_state in autoload_names):
 					add_error(tree_line.line_number, 0, DMConstants.ERR_UNKNOWN_USING)
 				elif not using_state in using_states:
 					using_states.append(using_state)
@@ -335,7 +357,7 @@ func parse_cue_line(tree_line: DMTreeLine, line: DMCompiledLine, siblings: Array
 ## Parse a goto and apply it to the given line.
 func parse_goto_line(tree_line: DMTreeLine, line: DMCompiledLine, siblings: Array[DMTreeLine], sibling_index: int, parent: DMCompiledLine) -> int:
 	# Work out where this line is jumping to.
-	var goto_data: DMResolvedGotoData = DMResolvedGotoData.new(tree_line.text, cues)
+	var goto_data: DMResolvedGotoData = DMResolvedGotoData.new(tree_line.text, cues, imports)
 
 	if goto_data.error:
 		return add_error(tree_line.line_number, tree_line.indent + 2, goto_data.error)
@@ -514,10 +536,10 @@ func parse_response_line(tree_line: DMTreeLine, line: DMCompiledLine, siblings: 
 	# Extract the static line ID
 	var static_line_id: String = extract_static_line_id(tree_line.text)
 	if static_line_id:
-		if DMCache.known_static_ids.has(static_line_id):
+		if _static_ids.has(static_line_id):
 			result = add_error(tree_line.line_number, tree_line.indent, DMConstants.ERR_DUPLICATE_ID)
 		else:
-			DMCache.known_static_ids[static_line_id] = file_path
+			_static_ids[static_line_id] = file_path
 		tree_line.text = tree_line.text.replace("[ID:%s]" % [static_line_id], "")
 		line.static_id = static_line_id
 
@@ -672,10 +694,10 @@ func parse_dialogue_line(tree_line: DMTreeLine, line: DMCompiledLine, siblings: 
 		if tree_line.text == "[ID:%s]" % [static_line_id]:
 			result = add_error(tree_line.line_number, tree_line.indent, DMConstants.ERR_LONELY_STATIC_ID)
 
-		if DMCache.known_static_ids.has(static_line_id):
+		if _static_ids.has(static_line_id):
 			result = add_error(tree_line.line_number, tree_line.indent, DMConstants.ERR_DUPLICATE_ID)
 		else:
-			DMCache.known_static_ids[static_line_id] = file_path
+			_static_ids[static_line_id] = file_path
 
 		tree_line.text = tree_line.text.replace(" [ID:", "[ID:").replace("[ID:%s]" % [static_line_id], "")
 		line.static_id = static_line_id
@@ -755,7 +777,7 @@ func parse_character_and_dialogue(tree_line: DMTreeLine, line: DMCompiledLine, s
 	if " =><" in text:
 		# Because of when the return point needs to be known at runtime we need to split
 		# this line into two (otherwise the return point would be dependent on the balloon).
-		var goto_data: DMResolvedGotoData = DMResolvedGotoData.new(text, cues)
+		var goto_data: DMResolvedGotoData = DMResolvedGotoData.new(text, cues, imports)
 		if goto_data.error:
 			result = add_error(tree_line.line_number, tree_line.indent + 3, goto_data.error)
 		if goto_data.next_id or goto_data.expression:
@@ -775,7 +797,7 @@ func parse_character_and_dialogue(tree_line: DMTreeLine, line: DMCompiledLine, s
 			line.next_id = goto_line.id
 			add_reference_to_cue(goto_data.cue, goto_line)
 	elif " =>" in text:
-		var goto_data: DMResolvedGotoData = DMResolvedGotoData.new(text, cues)
+		var goto_data: DMResolvedGotoData = DMResolvedGotoData.new(text, cues, imports)
 		if goto_data.error:
 			result = add_error(tree_line.line_number, tree_line.indent + 2, goto_data.error)
 		if goto_data.next_id or goto_data.expression:
@@ -844,6 +866,8 @@ func add_error(line_number: int, column_number: int, error: int) -> int:
 
 ## Get the names of any autoloads in the project.
 func get_autoload_names() -> PackedStringArray:
+	if access != null and access.sandbox != null:
+		return []
 	var autoloads: PackedStringArray = []
 
 	var project: ConfigFile = ConfigFile.new()

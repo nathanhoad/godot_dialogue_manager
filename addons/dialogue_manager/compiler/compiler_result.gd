@@ -5,6 +5,9 @@ class_name DMCompilerResult extends RefCounted
 ## Any paths that were imported into the compiled dialogue file.
 var imported_paths: PackedStringArray = []
 
+## Import aliases to be resolved at runtime, mapped to declared paths.
+var imports: Dictionary = {}
+
 ## Any "using" directives.
 var using_states: PackedStringArray = []
 

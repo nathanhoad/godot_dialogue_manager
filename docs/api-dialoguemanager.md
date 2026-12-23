@@ -131,42 +131,66 @@ Tell Dialogue Manager how to resolve what the "current scene" is. If you're usin
 
 ## Methods
 
-### Show Dialogue Balloon
+### Create Resource From Text
 
 ```gdscript
-func show_dialogue_balloon(resource: DialogueResource, cue: String = "", extra_game_states: Array = []) -> Node
+func create_resource_from_text(text: String, sandbox: DialogueSandbox = null) -> DialogueResource
 ```
 
 ```csharp
-public static Node ShowDialogueBalloon(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null)
+public static Resource? CreateResourceFromText(string text, DialogueSandbox? sandbox = null)
 ```
 
-Opens the dialogue balloon configured in settings (or the example balloon if none has been set).
+Compile source into a reusable resource. With a [DialogueSandbox](./api-dialoguesandbox.md), compilation defers imports and returns `null` on errors. Pass the sandbox again when requesting lines or showing a balloon.
+
+### Show Dialogue Balloon
+
+```gdscript
+func show_dialogue_balloon(resource: DialogueResource, cue: String = "", extra_game_states: Array = [], sandbox: DialogueSandbox = null) -> Node
+```
+
+```csharp
+public static Node? ShowDialogueBalloon(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, DialogueSandbox? sandbox = null)
+```
+
+Opens the dialogue balloon configured in settings (or the example balloon if none has been set). When a sandbox is supplied, custom balloons must accept and forward the fourth argument to `start` or [C# `Start`](./csharp.md#sandbox). The manager returns `null` if the balloon cannot accept it.
 
 Returns the balloon's base node in case you want to `queue_free()` it yourself.
 
 ### Show Dialogue Balloon Scene
 
 ```gdscript
-func show_dialogue_balloon_scene(balloon_scene: Node | String, resource: DialogueResource, cue: String = "", extra_game_states: Array = []) -> Node
+func show_dialogue_balloon_scene(balloon_scene: Variant, resource: DialogueResource, cue: String = "", extra_game_states: Array = [], sandbox: DialogueSandbox = null) -> Node
 ```
 
 ```csharp
-public static Node ShowDialogueBalloonScene(string balloonScene, Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null)
+public static Node? ShowDialogueBalloonScene(string balloonScene, Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, DialogueSandbox? sandbox = null)
 ```
 
-Opens a dialogue balloon given in `balloon_scene`.
+Opens a dialogue balloon given in `balloon_scene`. The C# overloads also accept a `PackedScene` or a `Node` as the first argument.
 
 Returns the balloon's base node in case you want to `queue_free()` it yourself.
+
+### Get Line
+
+```gdscript
+func get_line(resource: DialogueResource, key: String, extra_game_states: Array, sandbox: DialogueSandbox = null) -> DialogueLine
+```
+
+```csharp
+public static Task<DialogueLine?> GetLine(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, DialogueSandbox? sandbox = null)
+```
+
+Get a line by ID. This can return a mutation line. Use `get_next_dialogue_line` to advance to the next printable line.
 
 ### Get Next Dialogue Line
 
 ```gdscript
-func get_next_dialogue_line(resource: DialogueResource, key: String = "", extra_game_states: Array = [], mutation_behaviour: MutationBehaviour = MutationBehaviour.Wait) -> DialogueLine
+func get_next_dialogue_line(resource: DialogueResource, key: String = "", extra_game_states: Array = [], mutation_behaviour: DMConstants.MutationBehaviour = DMConstants.MutationBehaviour.Wait, sandbox: DialogueSandbox = null) -> DialogueLine
 ```
 
 ```csharp
-public static async Task<DialogueLine?> GetNextDialogueLine(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, MutationBehaviour mutation_behaviour = MutationBehaviour.Wait)
+public static Task<DialogueLine?> GetNextDialogueLine(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, MutationBehaviour mutation_behaviour = MutationBehaviour.Wait, DialogueSandbox? sandbox = null)
 ```
 
 > [!IMPORTANT]
@@ -176,12 +200,20 @@ Given a resource and cue/key, it will find the next printable line of dialogue (
 
 Returns a `DialogueLine` or `null`.
 
-Pass an array of nodes/dictionaries as `extra_game_states` in order to temporarily add to the game state shortcuts that are available to conditions and mutations.
+By default, pass an array of nodes/dictionaries as `extra_game_states` in order to temporarily add to the game state shortcuts that are available to conditions and mutations. With a sandbox, only explicitly allowed dictionary inputs participate.
 
 You can specify `mutation_behaviour` to be one of the values provided in the `DialogueManager.MutationBehaviour` enum. `Wait` is the default and will `await` any mutation lines. `DoNoWait` will run the mutations but not wait for them before moving to the next line. `Skip` will skip mutations entirely. In most cases, you should leave this as the default.
 
 > [!NOTE]
 > The example balloon only supports `Wait`.
+
+### Mutate
+
+```csharp
+public static Task Mutate(Dictionary mutation, Array<Variant>? extraGameStates = null, bool isInlineMutation = false, DialogueSandbox? sandbox = null)
+```
+
+Run a standalone mutation. For actions that belong to an existing line, use [`line.MutateInline`](./api-dialogueline.md#mutate-inline) so that the original inputs and imported names are available.
 
 ### Skip Mutations
 
@@ -214,11 +246,11 @@ Returns a [`DMMutationBatch`](./api-dmmutationbatch.md).
 ### Show Example Dialogue Balloon
 
 ```gdscript
-func show_example_dialogue_balloon(resource: DialogueResource, cue: String = "", extra_game_states: Array = []) -> CanvasLayer
+func show_example_dialogue_balloon(resource: DialogueResource, cue: String = "", extra_game_states: Array = [], sandbox: DialogueSandbox = null) -> CanvasLayer
 ```
 
 ```csharp
-public static CanvasLayer ShowExampleDialogueBalloon(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null)
+public static CanvasLayer? ShowExampleDialogueBalloon(Resource dialogueResource, string key = "", Array<Variant>? extraGameStates = null, DialogueSandbox? sandbox = null)
 ```
 
 Opens the example balloon.

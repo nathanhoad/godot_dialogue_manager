@@ -19,6 +19,8 @@ namespace DialogueManagerRuntime
     Polygon2D progress;
 
     Array<Variant> temporaryGameStates = [];
+    DialogueSandbox sandbox;
+    int lineRequest;
     bool isWaitingForInput = false;
     bool willHideBalloon = false;
 
@@ -28,6 +30,7 @@ namespace DialogueManagerRuntime
       get => dialogueLine;
       set
       {
+        dialogueLine = value;
         // Dialogue has finished so close the balloon
         if (value == null)
         {
@@ -42,7 +45,6 @@ namespace DialogueManagerRuntime
           return;
         }
 
-        dialogueLine = value;
         ApplyDialogueLine();
       }
     }
@@ -136,6 +138,7 @@ namespace DialogueManagerRuntime
 
     public override void _ExitTree()
     {
+      lineRequest++;
       DialogueManager.Mutated -= OnMutated;
     }
 
@@ -150,10 +153,14 @@ namespace DialogueManagerRuntime
     public override async void _Notification(int what)
     {
       // Detect a change of locale and update the current dialogue line to show the new language
-      if (what == NotificationTranslationChanged && IsInstanceValid(dialogueLabel))
+      if (what == NotificationTranslationChanged && IsInstanceValid(dialogueLabel) && IsInstanceValid(dialogueLine))
       {
         float visibleRatio = dialogueLabel.VisibleRatio;
-        DialogueLine = await DialogueManager.GetNextDialogueLine(DialogueResource, DialogueLine.Id, temporaryGameStates);
+        int request = ++lineRequest;
+        var line = dialogueLine;
+        await line.Refresh();
+        if (request != lineRequest || line != dialogueLine || !IsInstanceValid(dialogueLabel)) return;
+        DialogueLine = line;
         if (visibleRatio < 1.0f)
         {
           dialogueLabel.SkipTyping();
@@ -173,10 +180,10 @@ namespace DialogueManagerRuntime
     }
 
 
-    public async void Start(Resource dialogueResource = null, string label = "", Array<Variant> extraGameStates = null)
+    public void Start(Resource dialogueResource = null, string label = "", Array<Variant> extraGameStates = null, RefCounted sandbox = null)
     {
+      this.sandbox = sandbox == null ? null : new DialogueSandbox(sandbox);
       temporaryGameStates = new Array<Variant> { this } + (extraGameStates ?? []);
-      isWaitingForInput = false;
 
       if (IsInstanceValid(dialogueResource))
       {
@@ -187,22 +194,36 @@ namespace DialogueManagerRuntime
         StartFromLabel = label;
       }
 
-      DialogueLine = await DialogueManager.GetNextDialogueLine(DialogueResource, StartFromLabel, temporaryGameStates);
-      Show();
+      RequestLine(StartFromLabel, true);
     }
 
 
-    public async void Next(string nextId)
+    public void Next(string nextId)
     {
-      DialogueLine = await DialogueManager.GetNextDialogueLine(DialogueResource, nextId, temporaryGameStates);
+      RequestLine(nextId, false);
     }
 
 
     #region Helpers
 
 
+    private async void RequestLine(string key, bool show)
+    {
+      // Another Start can reuse this balloon with different permissions while we wait.
+      int request = ++lineRequest;
+      isWaitingForInput = false;
+      dialogueLine = null;
+      responsesMenu?.Hide();
+      var line = await DialogueManager.GetNextDialogueLine(DialogueResource, key, temporaryGameStates, sandbox: sandbox);
+      if (request != lineRequest || !IsInstanceValid(this)) return;
+      DialogueLine = line;
+      if (show && line != null) Show();
+    }
+
+
     private async void ApplyDialogueLine()
     {
+      int request = lineRequest;
       MutationCooldown.Stop();
 
       isWaitingForInput = false;
@@ -211,7 +232,7 @@ namespace DialogueManagerRuntime
 
       // Set up the character name
       characterLabel.Visible = !string.IsNullOrEmpty(dialogueLine.Character);
-      characterLabel.Text = Tr(dialogueLine.Character, "dialogue");
+      characterLabel.Text = dialogueLine.FormatBbcode(Tr(dialogueLine.Character, "dialogue"));
 
       // Set up the dialogue
       dialogueLabel.Hide();
@@ -229,6 +250,7 @@ namespace DialogueManagerRuntime
       {
         dialogueLabel.TypeOut();
         await ToSignal(dialogueLabel, DialogueLabel.SignalName.FinishedTyping);
+        if (request != lineRequest) return;
       }
 
       // Wait for input
@@ -245,6 +267,7 @@ namespace DialogueManagerRuntime
           time = dialogueLine.Text.Length * 0.02f;
         }
         await ToSignal(GetTree().CreateTimer(time), Timer.SignalName.Timeout);
+        if (request != lineRequest) return;
         Next(dialogueLine.NextId);
       }
       else

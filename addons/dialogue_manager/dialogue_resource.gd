@@ -8,6 +8,9 @@ class_name DialogueResource extends Resource
 ## A list of state shortcuts
 @export var using_states: PackedStringArray = []
 
+## Imports resolved at runtime, mapping declared aliases to dependency names.
+@export var imports: Dictionary = {}
+
 ## A map of cues and the lines they point to.
 @export var cues: Dictionary = {}
 
@@ -24,8 +27,8 @@ class_name DialogueResource extends Resource
 ## Get the next printable line of dialogue, starting from a referenced line ([code]cue[/code] can
 ## be a cues string or a stringified line number). Runs any mutations along the way and then returns
 ## the first dialogue line encountered.
-func get_next_dialogue_line(cue: String = "", extra_game_states: Array = [], mutation_behaviour: DMConstants.MutationBehaviour = DMConstants.MutationBehaviour.Wait) -> DialogueLine:
-	return await Engine.get_singleton("DialogueManager").get_next_dialogue_line(self, cue, extra_game_states, mutation_behaviour)
+func get_next_dialogue_line(cue: String = "", extra_game_states: Array = [], mutation_behaviour: DMConstants.MutationBehaviour = DMConstants.MutationBehaviour.Wait, sandbox: DialogueSandbox = null) -> DialogueLine:
+	return await Engine.get_singleton("DialogueManager").get_next_dialogue_line(self, cue, extra_game_states, mutation_behaviour, sandbox)
 
 
 ## Get the list of any cues found in the file.

@@ -21,7 +21,7 @@ var index: int = 0
 var regex: DMCompilerRegEx = DMCompilerRegEx.new()
 
 
-func _init(text: String, cues: Dictionary) -> void:
+func _init(text: String, cues: Dictionary, imports: Dictionary = {}) -> void:
 	if not "=> " in text and not "=>< " in text: return
 
 	if "=> " in text:
@@ -52,6 +52,9 @@ func _init(text: String, cues: Dictionary) -> void:
 
 	elif cues.has(cue):
 		next_id = cues.get(cue)
+	elif "/" in cue and imports.has(cue.get_slice("/", 0)):
+		# Keep the symbolic target until the caller resolves this import.
+		next_id = cue
 	elif cue.begins_with("{{"):
 		var expression_parser: DMExpressionParser = DMExpressionParser.new()
 		var cue_expression: Array[Dictionary] = expression_parser.extract_replacements(cue, 0)

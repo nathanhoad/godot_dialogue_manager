@@ -74,6 +74,7 @@ namespace DialogueManagerRuntime
                 if (value != dialogueLine)
                 {
                     dialogueLine = value;
+                    isAwaitingMutation = false;
                     UpdateText();
                 }
             }
@@ -148,7 +149,7 @@ namespace DialogueManagerRuntime
         {
             if (IsInstanceValid(dialogueLine))
             {
-                Text = dialogueLine.Text;
+                Text = dialogueLine.FormatBbcode(dialogueLine.Text);
             }
             else
             {
@@ -277,9 +278,10 @@ namespace DialogueManagerRuntime
         // Run any mutations at the current typing position
         private async Task MutateInlineMutations(int index)
         {
-            if (!IsInstanceValid(dialogueLine)) return;
+            var line = dialogueLine;
+            if (!IsInstanceValid(line)) return;
 
-            foreach (Godot.Collections.Array inlineMutation in dialogueLine.InlineMutations)
+            foreach (Godot.Collections.Array inlineMutation in line.InlineMutations)
             {
                 // Inline mutations are an array of arrays in the form of [character index, resolvable function]
                 if ((int)inlineMutation[0] > index)
@@ -288,16 +290,11 @@ namespace DialogueManagerRuntime
                 }
                 if ((int)inlineMutation[0] == index && !alreadyMutatedIndices.Contains(index))
                 {
-                    if (isSkippingMutations)
-                    {
-                        _ = DialogueManager.Mutate(inlineMutation[1].AsGodotDictionary(), dialogueLine.ExtraGameStates, true);
-                    }
-                    else
-                    {
-                        isAwaitingMutation = true;
-                        await DialogueManager.Mutate(inlineMutation[1].AsGodotDictionary(), dialogueLine.ExtraGameStates, true);
-                        isAwaitingMutation = false;
-                    }
+                    bool skip = isSkippingMutations;
+                    if (!skip) isAwaitingMutation = true;
+                    await line.MutateInline(inlineMutation[1].AsGodotDictionary(), skip);
+                    if (dialogueLine != line) return;
+                    if (!skip) isAwaitingMutation = false;
                 }
             }
 

@@ -1,6 +1,6 @@
 # DialogueResource
 
-A bunch of compiled dialogue ready to use in your game.
+Compiled dialogue ready to use in your game. The resource stores content. Choose an optional [sandbox](./api-dialoguesandbox.md) when requesting a line or showing a balloon.
 
 > [!NOTE]
 > There is no direct C# version of a `DialogueResource`. In C# you have to use `Resource` as the type and use `Get()`, `Set()`, and `Call()` to interact with it.
@@ -14,6 +14,14 @@ A bunch of compiled dialogue ready to use in your game.
 ```
 
 A list of state shortcuts.
+
+### Imports
+
+```gdscript
+@export var imports: Dictionary = {}
+```
+
+Maps unresolved import aliases to the names declared in dialogue source. The sandbox supplied by the caller resolves these names when a jump needs them.
 
 ### Cues
 
@@ -52,7 +60,7 @@ A map of the encoded lines of dialogue.
 ### Get Next Dialogue Line
 
 ```gdscript
-func get_next_dialogue_line(cue: String = "", extra_game_states: Array = [], mutation_behaviour: DMConstants.MutationBehaviour = DMConstants.MutationBehaviour.Wait) -> DialogueLine
+func get_next_dialogue_line(cue: String = "", extra_game_states: Array = [], mutation_behaviour: DMConstants.MutationBehaviour = DMConstants.MutationBehaviour.Wait, sandbox: DialogueSandbox = null) -> DialogueLine
 ```
 
 Get the next printable line of dialogue, starting from a referenced line ([code]cue[/code] can be a cues string or a stringified line number). Runs any mutations along the way and then returns the first dialogue line encountered.

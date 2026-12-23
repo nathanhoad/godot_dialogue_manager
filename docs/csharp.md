@@ -28,11 +28,50 @@ Or manually traverse dialogue:
 var line = await DialogueManager.GetNextDialogueLine(dialogue, "start");
 ```
 
-The returned line is a `DialogueLine` and will have mostly the same properties to the [the GDScript version](./api-dialogueline.md).
+The returned [`DialogueLine`](./api-dialogueline.md) wraps the original GDScript line.
+
+## Sandbox
+
+Pass a [`DialogueSandbox`](./api-dialoguesandbox.md) to choose exactly which names and dependencies a story can use. The wrapper shares the GDScript sandbox and its state. The resource only contains the story.
+
+```csharp
+var sandbox = new DialogueSandbox { MaxSteps = 128 };
+sandbox.Denied += (operation, member) => GD.Print(operation, " ", member);
+sandbox.AllowInput("guest")
+    .AllowValue("coins", 10, writable: true)
+    .AllowProperty("shop.price", Callable.From(() => 3))
+    .AllowFunction("shop.open", Callable.From(() => true))
+    .AllowDependency("greeting", "Welcome");
+
+var story = DialogueManager.CreateResourceFromText("""
+    ~ start
+    if shop.open()
+        set coins -= shop.price
+    Guide: {{load("greeting")}}, {{guest}}. You have {{coins}} coins.
+    => END
+    """, sandbox);
+if (story == null) return;
+
+var states = new Godot.Collections.Array<Variant> {
+    new Godot.Collections.Dictionary { ["guest"] = "Ada" }
+};
+var line = await DialogueManager.GetNextDialogueLine(story, "start", states, sandbox: sandbox);
+if (line == null) return;
+GD.Print(line.Text); // Welcome, Ada. You have 7 coins.
+
+var saved = line.ToSerialized();
+var restored = await DialogueLine.NewFromSerialized(saved, states, story, sandbox);
+```
+
+Pass `sandbox: sandbox` on **every** request, including the next line after a choice. Omitting it enables normal game state access. For a balloon, call `DialogueManager.ShowDialogueBalloon(story, "start", states, sandbox)` and the bundled balloon forwards the sandbox on each request.
+
+Use `Callable.From` for synchronous C# callbacks. Validate inputs in the callback and return only supported data. The sandbox calls the registered Godot callable directly. It does not use the C# reflection path for methods returning `Task`.
+
+Custom C# balloons receive the GDScript instance as the fourth parameter of `Start(Resource resource, string cue, Godot.Collections.Array<Variant> states, RefCounted sandbox = null)`. Wrap a non-null instance with `new DialogueSandbox(sandbox)` and forward it to every line request. For a custom UI, use `line.FormatBbcode(text)`, `line.GetTagResource(name)` and `line.MutateInline(mutation)` to retain that line's permissions.
 
 ## State
 
-When looking for state, the Dialogue Manager will search in the current scene (i.e. the scene returned from `GetTree().CurrentScene`), any autoloads, as well as anything passed in to the `extraGameStates` array in `GetNextDialogueLine(resource, key, extraGameStates)`. In order for a property to be visible to the Dialogue Manager, it needs to have the `[Export]` decorator applied.
+Without a sandbox, the Dialogue Manager will search in the current scene (i.e. the scene returned from `GetTree().CurrentScene`), any autoloads, as well as anything passed in to the `extraGameStates` array in `GetNextDialogueLine(resource, key, extraGameStates)`. In order for a property to be visible to the Dialogue Manager, it needs to have the `[Export]` decorator applied.
 
 Static members can also be referenced by class name as long as the class is registered with Godot via the `[GlobalClass]` attribute (so it needs to extend a Godot type like `Node`, `Resource`, or `RefCounted` rather than being a `static class`). Static fields, properties, constants, and methods are all available this way:
 
@@ -183,11 +222,10 @@ There are native C# versions of `Actionable2D`, `Actionable3D`, `DialogueStateCo
 
 ## Generating Dialogue Resources at runtime
 
-If you need to construct a dialogue resource at runtime, you can use `CreateResoureFromString(string)`:
-Please note, a balloon or Dialogue must be opened for the dialogue to attach to.
+Use `CreateResourceFromText` to compile dialogue at runtime. For third-party text, follow the [sandbox example](#sandbox).
 
 ```csharp
-var resource = DialogueManager.CreateResourceFromText("~ cue\nCharacter: Hello!");
+var resource = DialogueManager.CreateResourceFromText("~ start\nCharacter: Hello!");
 ```
 
 This will run the given text through the parser.
@@ -197,7 +235,7 @@ If there were syntax errors, the method will fail.
 If there were no errors, you can use this ephemeral resource like normal:
 
 ```csharp
-var line = DialogueManager.ShowExampleDialogueBalloon(resource, "start");
+if (resource != null) DialogueManager.ShowExampleDialogueBalloon(resource, "start");
 ```
 
 ## Examples
