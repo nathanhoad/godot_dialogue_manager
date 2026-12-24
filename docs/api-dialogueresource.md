@@ -47,6 +47,22 @@ The first cue in the file.
 
 A map of the encoded lines of dialogue.
 
+### Is Sandboxed
+
+```gdscript
+@export var is_sandboxed: bool = false
+```
+
+Whether this dialogue can only use the states in `sandbox_states`. See [sandboxing dialogue from players](./using-dialogue.md#sandboxing-dialogue-from-players).
+
+### Sandbox States
+
+```gdscript
+var sandbox_states: Array = []
+```
+
+The only states that this dialogue can use if it is sandboxed. This isn't saved with the resource.
+
 ## Methods
 
 ### Get Next Dialogue Line

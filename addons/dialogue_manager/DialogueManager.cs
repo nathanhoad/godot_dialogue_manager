@@ -328,10 +328,11 @@ namespace DialogueManagerRuntime
         /// Generate a dialogue resource on the fly from some text
         /// </summary>
         /// <param name="text"></param>
+        /// <param name="sandboxStates">If given, the dialogue can only use these states.</param>
         /// <returns></returns>
-        public static Resource CreateResourceFromText(string text)
+        public static Resource CreateResourceFromText(string text, Godot.Collections.Array sandboxStates = null)
         {
-            return (Resource)(GodotObject)Instance.Call("create_resource_from_text", text);
+            return (Resource)(GodotObject)Instance.Call("create_resource_from_text", text, sandboxStates == null ? new Variant() : sandboxStates);
         }
 
 

@@ -81,6 +81,56 @@ This will run the given text through the dialogue compiler.
 
 If there were syntax errors, the method will fail.
 
+### Sandboxing dialogue from players
+
+If the text comes from players and not from your game (eg. mods), give `create_resource_from_text` a list of the only states that the dialogue is allowed to use:
+
+```gdscript
+var resource = DialogueManager.create_resource_from_text(text_from_a_mod, [shop_state])
+```
+
+```csharp
+var resource = DialogueManager.CreateResourceFromText(textFromAMod, new Godot.Collections.Array { shopState });
+```
+
+The resource remembers its sandbox so you use it like any other dialogue resource. 
+
+> [!NOTE]
+> Sandboxed dialogue:
+> 
+> - Can only use the properties, constants, and methods that are defined in the scripts of the listed states (or the keys of listed dictionaries). Inherited members like `free()`, `call()`, and `get_tree()` are not available, and neither is anything that starts with an underscore.
+> - Can't see the current scene, autoloads, `using` states, extra game states, state contexts, singletons, classes, or `self`.
+> - Is given arrays and dictionaries as copies so it can't change the originals. Objects that aren't in the list, callables, and signals are given to it as `null`.
+> - Can't use `load()` or `Callable()`, and can't jump into other dialogue resources.
+
+Anything that is denied logs an error and resolves to `null`.
+
+To give sandboxed dialogue read-only access to something, list a state that only has methods for reading it:
+
+```gdscript
+class_name ShopState extends RefCounted
+
+var _inventory: Inventory
+
+func has_item(item_name: String) -> bool:
+    return _inventory.has(item_name)
+```
+
+```csharp
+public partial class ShopState : RefCounted
+{
+    private Inventory _inventory;
+
+    public bool HasItem(string itemName)
+    {
+        return _inventory.Has(itemName);
+    }
+}
+```
+
+> [!IMPORTANT]
+> The list of states is not saved with the resource. A sandboxed resource that is saved or duplicated stays sandboxed but can't use any states.
+
 If there were no errors, you can use this ephemeral resource like normal:
 
 ```gdscript

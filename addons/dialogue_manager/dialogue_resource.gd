@@ -20,6 +20,13 @@ class_name DialogueResource extends Resource
 ## A map of the encoded lines of dialogue.
 @export var lines: Dictionary = {}
 
+## Whether this dialogue can only use the states in [member sandbox_states].
+@export var is_sandboxed: bool = false
+
+## The only states that this dialogue can use if it is sandboxed. This isn't saved with the
+## resource so a sandboxed resource that is saved or duplicated can't use any states.
+var sandbox_states: Array = []
+
 
 ## Get the next printable line of dialogue, starting from a referenced line ([code]cue[/code] can
 ## be a cues string or a stringified line number). Runs any mutations along the way and then returns
