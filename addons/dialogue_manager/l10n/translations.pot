@@ -392,6 +392,12 @@ msgstr ""
 msgid "runtime.no_resource"
 msgstr ""
 
+msgid "runtime.sandbox_denied"
+msgstr ""
+
+msgid "runtime.dialogue_resource_not_loaded"
+msgstr ""
+
 msgid "runtime.no_content"
 msgstr ""
 

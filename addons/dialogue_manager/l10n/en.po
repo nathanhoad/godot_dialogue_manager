@@ -402,6 +402,12 @@ msgstr "There was a problem downloading the update."
 msgid "runtime.no_resource"
 msgstr "No dialogue resource provided."
 
+msgid "runtime.sandbox_denied"
+msgstr "\"{member}\" is not available to sandboxed dialogue."
+
+msgid "runtime.dialogue_resource_not_loaded"
+msgstr "Could not load the dialogue resource \"{uid}\"."
+
 msgid "runtime.no_content"
 msgstr "\"{file_path}\" has no content."
 
