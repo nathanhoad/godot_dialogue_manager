@@ -150,7 +150,7 @@ public async Task WalkToAndPause(Vector2 target)
 When mutations are skipped, the current wait and any waits after it return straight away, so the method runs through to its end before the dialogue continues.
 
 > [!WARNING]
-> A skipped method that doesn't use a batch is still running when the dialogue moves on, so anything that depends on it finishing happens late. For example, skipping `set name = await_some_name()` continues the dialogue straight away but `name` isn't set until `await_some_name()` eventually returns, and any lines before then will see the old value. Use a batch in methods like that so they can return a value as soon as they are skipped.
+> A skipped method that doesn't use a batch is still running when the dialogue moves on, so anything that depends on it finishing happens late. For example, skipping `$> name = await_some_name()` continues the dialogue straight away but `name` isn't set until `await_some_name()` eventually returns, and any lines before then will see the old value. Use a batch in methods like that so they can return a value as soon as they are skipped.
 
 > [!NOTE]
 > Dialogue Manager doesn't keep track of which mutation a batch belongs to, so `skip_mutations()` skips every batch that is running at the time, including any started from outside of dialogue. If you have more than one dialogue running at the same time then it stops all of them from waiting for their mutations.
