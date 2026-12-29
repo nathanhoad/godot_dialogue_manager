@@ -399,6 +399,7 @@ func apply_theme() -> void:
 			comments_color = editor_settings.get_setting("text_editor/theme/highlighting/comment_color"),
 			jumps_color = Color(editor_settings.get_setting("text_editor/theme/highlighting/control_flow_keyword_color"), 0.6),
 
+			font = EditorInterface.get_editor_theme().get_font("source", "EditorFonts"),
 			font_size = editor_settings.get_setting("interface/editor/code_font_size")
 		}
 
