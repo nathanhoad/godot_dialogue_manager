@@ -17,9 +17,11 @@ var export_plugin: DMExportPlugin
 var inspector_plugin: DMInspectorPlugin
 var translation_parser_plugin: DMTranslationParserPlugin
 var debugger_plugin: DMDebuggerPlugin
-var main_view: Control
 var find_in_dialogue_view: EditorDock
 var preview_generator: DMPreviewGenerator
+
+var main_dock: EditorDock
+var main_view: Control
 
 
 func _init() -> void:
@@ -58,8 +60,21 @@ func _enter_tree() -> void:
 		EditorInterface.get_resource_previewer().add_preview_generator(preview_generator)
 
 		main_view = MainView.instantiate()
-		EditorInterface.get_editor_main_screen().add_child(main_view)
-		_make_visible(false)
+		# Godot 4.8 has the full EditorDock stuff
+		if Engine.get_version_info().hex >= 0x040800:
+			main_dock = EditorDock.new()
+			# Look up the dock types manually so Godot < 4.8 doesn't break
+			var main_slot: int = ClassDB.class_get_integer_constant("EditorDock", "DOCK_SLOT_MAIN_SCREEN")
+			var main_layout: int = ClassDB.class_get_integer_constant("EditorDock", "DOCK_LAYOUT_MAIN_SCREEN")
+			main_dock.dock_icon = _get_plugin_icon()
+			main_dock.title = _get_plugin_name()
+			main_dock.set("default_slot", main_slot)
+			main_dock.available_layouts = main_layout | EditorDock.DOCK_LAYOUT_FLOATING | EditorDock.DOCK_LAYOUT_HORIZONTAL
+			main_dock.add_child(main_view)
+			add_dock(main_dock)
+		else:
+			EditorInterface.get_editor_main_screen().add_child(main_view)
+			_make_visible(false)
 
 		_update_localization()
 
@@ -88,12 +103,19 @@ func _exit_tree() -> void:
 	EditorInterface.get_resource_previewer().remove_preview_generator(preview_generator)
 	preview_generator = null
 
-	if is_instance_valid(main_view):
+	if is_instance_valid(main_dock):
+		remove_dock(main_dock)
+		main_dock.queue_free()
+		main_dock = null
+		main_view = null
+	elif is_instance_valid(main_view):
 		main_view.queue_free()
+		main_view = null
 
 	if is_instance_valid(find_in_dialogue_view):
 		remove_dock(find_in_dialogue_view)
 		find_in_dialogue_view.queue_free()
+		find_in_dialogue_view = null
 
 	EditorInterface.get_file_system_dock().files_moved.disconnect(_on_files_moved)
 	EditorInterface.get_file_system_dock().file_removed.disconnect(_on_file_removed)
@@ -104,11 +126,11 @@ func _exit_tree() -> void:
 
 
 func _has_main_screen() -> bool:
-	return true
+	return Engine.get_version_info().hex < 0x040800
 
 
 func _make_visible(next_visible: bool) -> void:
-	if is_instance_valid(main_view):
+	if not is_instance_valid(main_dock):
 		main_view.visible = next_visible
 
 
