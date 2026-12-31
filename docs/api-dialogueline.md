@@ -119,7 +119,7 @@ func to_serialized() -> String
 ```
 
 ```csharp
-public static async Task<DialogueLine?> NewFromSerialized(string serializedData, Array<Variant>? extraGameStates = null)
+public string ToSerialized()
 ```
 
 Convert a line of dialogue to a string that can be used to restore it later.
@@ -131,7 +131,7 @@ static func new_from_serialized(serialized_string: String, extra_game_states: Ar
 ```
 
 ```csharp
-public string ToSerialized()
+public static async Task<DialogueLine?> NewFromSerialized(string serializedData, Array<Variant>? extraGameStates = null)
 ```
 
 Restore a serialized line of dialogue. Pass in an array of game states if needed.

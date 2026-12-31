@@ -183,7 +183,7 @@ There are native C# versions of `Actionable2D`, `Actionable3D`, `DialogueStateCo
 
 ## Generating Dialogue Resources at runtime
 
-If you need to construct a dialogue resource at runtime, you can use `CreateResoureFromString(string)`:
+If you need to construct a dialogue resource at runtime, you can use `CreateResourceFromText(string)`:
 Please note, a balloon or Dialogue must be opened for the dialogue to attach to.
 
 ```csharp
